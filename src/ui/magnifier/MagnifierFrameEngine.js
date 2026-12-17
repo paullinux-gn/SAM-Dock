@@ -28,11 +28,10 @@ import { Settings } from '../../core/SettingsManager.js';
 import { FrameTicker } from '../../core/FrameTicker.js';
 import { resetMagnification } from './MagnifierReset.js';
 import { TimeoutTracker } from '../../core/TimeoutTracker.js';
-import { isContextMenuOpen, isStartMenuOpen } from './MagnifierState.js';
-import { isDynamicPanelLayout, isFullBarLayout } from '../../core/LayoutMode.js';
+import { isContextMenuOpen } from './MagnifierState.js';
 import { setEdgePivot, counterScaleIndicator, setCrispIconHiRes } from '../dock/DockButtonBase.js';
 import { createTooltipActor, populateTooltipContent, resumeTooltipTracking } from './MagnifierTooltipRenderer.js';
-import { getDockButtons, getFixedSlots, easeOutCirc, isStaticItem, axisSpan, getPanelSideActors } from './MagnifierMath.js';
+import { getDockButtons, getFixedSlots, easeOutCirc, isStaticItem } from './MagnifierMath.js';
 import { TOOLTIP_GAP, clearTooltipDelay, hideTooltip, isInsideTooltip, isPointerInDockTooltipBridge } from './MagnifierTooltip.js';
 
 
@@ -43,7 +42,6 @@ const MIN_ARROW_PADDING = 18;
 const HOVER_EDGE_PX = 8;
 const STAGE_EDGE_MARGIN = 8;
 const REFERENCE_FRAME_MS = 1000 / 60;
-const PANEL_CORRIDOR_GAP = 8;
 const DOCK_BG_BUFFER = 16;
 const CRISP_HIRES_SCALE = 1.01;
 
@@ -82,22 +80,6 @@ function getLateralLimits(dockActor, isVertical) {
     let start = STAGE_EDGE_MARGIN;
     let end = (isVertical ? global.stage.height : global.stage.width) - STAGE_EDGE_MARGIN;
 
-    if (Settings.hybridPanelMode) {
-        const sides = getPanelSideActors(dockActor);
-        sides.start.forEach(actor => {
-            if (actor.visible) start = Math.max(start, axisSpan(actor, isVertical)[1] + PANEL_CORRIDOR_GAP);
-        });
-        sides.end.forEach(actor => {
-            if (actor.visible && actor.reactive) end = Math.min(end, axisSpan(actor, isVertical)[0] - PANEL_CORRIDOR_GAP);
-        });
-        return { start, end };
-    }
-
-    const desktop = dockActor._dockUI ? dockActor._dockUI.extractedDesktop : null;
-    if (!isVertical && isActorAlive(desktop) && desktop.visible) {
-        const deskX = desktop.x;
-        if (deskX > 0 && (deskX - 24) < end) end = deskX - 24;
-    }
     return { start, end };
 }
 
@@ -121,29 +103,6 @@ function getIconRowShift(dockActor, btns, isVertical, origin, centers, sizeScale
 
     if (minEdge + shift * dockScale < start) shift = (start - minEdge) / dockScale;
     return shift;
-}
-
-function getDynamicPanelShift(dockActor, isVertical, origin, startExp, endExp) {
-    const bg = dockActor.bgActor;
-    const dockUI = dockActor._dockUI;
-    if (!isActorAlive(bg) || bg._baseW === undefined || !dockUI) return 0;
-
-    const monitorResult = dockUI.monitorManager.getCurrentMonitor();
-    if (!monitorResult || !monitorResult.monitor) return 0;
-
-    const monitor = monitorResult.monitor;
-    const dockScale = (isVertical ? dockActor.scale_y : dockActor.scale_x) || 1.0;
-    const monStart = isVertical ? monitor.y : monitor.x;
-    const monEnd = monStart + (isVertical ? monitor.height : monitor.width);
-    const base = isVertical ? bg._baseY : bg._baseX;
-    const baseSize = isVertical ? bg._baseH : bg._baseW;
-
-    const roomStart = Math.max(0, (origin + base * dockScale - monStart - STAGE_EDGE_MARGIN) / dockScale);
-    const roomEnd = Math.max(0, (monEnd - STAGE_EDGE_MARGIN - (origin + (base + baseSize) * dockScale)) / dockScale);
-
-    const minShift = startExp - roomStart;
-    const maxShift = roomEnd - endExp;
-    return Math.max(minShift, Math.min(0, maxShift));
 }
 
 function updateArrowCenter(bg, value) {
@@ -236,15 +195,13 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
     if (!n || btns[0].width === 0) return;
     if (n > 1 && btns[0].x === btns[n - 1].x && btns[0].y === btns[n - 1].y) return;
 
-    const isStartMenu = isStartMenuOpen();
     const isMenu = isContextMenuOpen();
 
-    if (isStartMenu || isMenu) {
+    if (isMenu) {
         hideTooltip(dockActor);
-        if (isStartMenu && !dockActor._isExternalDragging) return;
     }
 
-    const hoverZoom = Settings.hoverZoom && !isStartMenu;
+    const hoverZoom = Settings.hoverZoom;
     const maxZoom = hoverZoom ? Settings.hoverZoomFactor : 1.0;
     const actualMaxZoom = 1.0 + (maxZoom - 1.0) * 2.0;
     const iconSize = Settings.iconSize;
@@ -331,12 +288,7 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
     clusterEnvelope = clusterEnvelope * clusterEnvelope * (3.0 - 2.0 * clusterEnvelope);
 
     const pointerAxis = isVertical ? cy : cx;
-    const pointerOnClock = btns.some(b => {
-        if (!isActorAlive(b) || !b.visible || !(b.get_style_class_name() || '').includes('clock-module')) return false;
-        const [spanStart, spanEnd] = axisSpan(b, isVertical);
-        return pointerAxis >= spanStart && pointerAxis <= spanEnd;
-    });
-    const zoomEnvelope = pointerOnClock ? 0.0 : clusterEnvelope;
+    const zoomEnvelope = clusterEnvelope;
 
     if (clusterEnvelope <= 0.001) {
         hideTooltip(dockActor);
@@ -472,7 +424,7 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
         anglesX[i] = 0;
         magOffsets[i] = 0;
 
-        if (zoomEnabled && !pointerOnClock && !isStaticItem(btns[i])) {
+        if (zoomEnabled && !isStaticItem(btns[i])) {
             const delta = effectiveCursor - orderedSlots[orderIndex];
             const dist = Math.abs(delta);
             const ratio = dist / RADIUS;
@@ -584,7 +536,7 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
 
         for (let i = 0; i < n; i++) {
             const btnStyleClass = btns[i].get_style_class_name ? btns[i].get_style_class_name() : (btns[i].style_class || '');
-            if (btns[i]._isMusicPill || btnStyleClass.includes('clock-module') || btnStyleClass.includes('dock-drag-handle') || btnStyleClass.includes('dhruva-music-pill')) continue;
+            if (btnStyleClass.includes("dock-drag-handle")) continue;
             const c = scaledCenters[i] + zoomOffset;
             const half = (isVertical ? btns[i].height : btns[i].width) * scales[i] / 2;
             if (c - half < minVis) minVis = c - half;
@@ -615,19 +567,12 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
         rightExp += gapSpread;
     }
 
-    const isDynamicPanel = isDynamicPanelLayout();
-    const isFullBar = isFullBarLayout();
     const origin = isVertical ? dy : dx;
 
     let clusterBoundaryShift = 0;
     if (zoomEnabled && clusterEnvelope > 0.001) {
-        if (isDynamicPanel) {
-            clusterBoundaryShift = getDynamicPanelShift(dockActor, isVertical, origin,
-                isVertical ? topExp : leftExp, isVertical ? botExp : rightExp);
-        } else {
-            const targetCenters = scaledCenters.map(center => center + zoomOffset);
-            clusterBoundaryShift = getIconRowShift(dockActor, btns, isVertical, origin, targetCenters, isVertical ? scalesY : scales);
-        }
+        const targetCenters = scaledCenters.map(center => center + zoomOffset);
+        clusterBoundaryShift = getIconRowShift(dockActor, btns, isVertical, origin, targetCenters, isVertical ? scalesY : scales);
     }
 
     dockActor._clusterShift = clusterBoundaryShift;
@@ -745,7 +690,7 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
         }
     }
 
-    if (dockActor.bgActor && dockActor.boxActor && !isFullBar) {
+    if (dockActor.bgActor && dockActor.boxActor) {
         const baseW = dockActor.bgActor._baseW || dockActor.boxActor.width;
         const baseH = dockActor.bgActor._baseH || dockActor.boxActor.height;
         const baseX = dockActor.bgActor._baseX !== undefined
@@ -756,7 +701,7 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
             : (dockActor.height - baseH) / 2;
 
         if (leftExp > 0 || rightExp > 0 || topExp > 0 || botExp > 0) {
-            const BUFFER = isDynamicPanel ? 0 : DOCK_BG_BUFFER;
+            const BUFFER = DOCK_BG_BUFFER;
 
             dockActor.bgActor.remove_all_transitions();
             dockActor.bgActor.scale_x = 1.0;
@@ -828,7 +773,7 @@ export function applyRealtimeFrame(dockActor, cx, cy, isVertical, settings, now 
     dockActor._magNeedsFrames = needsMoreFrames && !dockActor._isResetting && !dockActor._isDragging;
     if (dockActor._magNeedsFrames) ensureMagnifierTicker(dockActor, isVertical, settings);
 
-    if (isStartMenu || isMenu || !Settings.showAppsPreview) {
+    if (isMenu || !Settings.showAppsPreview) {
         hideTooltip(dockActor);
         return;
     }

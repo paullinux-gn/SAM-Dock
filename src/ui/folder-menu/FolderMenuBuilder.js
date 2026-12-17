@@ -33,7 +33,7 @@ import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.j
 import { EmojiPicker } from './EmojiPicker.js';
 import { Settings } from '../../core/SettingsManager.js';
 import { getIndicatorProps } from '../dock/DockRenderer.js';
-import { CrispLabel } from '../modules/music/CrispLabel.js';
+import { CrispLabel } from '../shared/CrispLabel.js';
 import { createIndicatorBox } from '../dock/DockButtonBase.js';
 import AppContextMenu from '../context-menu/AppContextMenu.js';
 import { setBoxVertical, isActorAlive } from '../../core/Utils.js';
@@ -491,7 +491,7 @@ export class FolderMenuBuilder {
     _pickImageIcon() {
         this.folderMenu.hide();
         if (!GLib.find_program_in_path('zenity')) {
-            Main.notifyError('Dhruva', _('zenity is required for file selection dialogs.'));
+            Main.notifyError('SAM-Dock', _('zenity is required for file selection dialogs.'));
             return;
         }
 
@@ -504,7 +504,7 @@ export class FolderMenuBuilder {
                 try {
                     f.copy_finish(copyRes);
                 } catch (err) {
-                    console.error('[Dhruva] Folder icon copy failed:', err);
+                    console.error('[SAM-Dock] Folder icon copy failed:', err);
                     return;
                 }
                 if (!this.dockUI.folderManager) {

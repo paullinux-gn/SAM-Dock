@@ -21,7 +21,6 @@ import { test, assertEqual, assertClose, assertDeepEqual } from './lib/assert.js
 import { calculateScale, calculatePivot, calculateBackgroundBounds } from '../src/ui/dock/DockGeometryCalculator.js';
 
 
-const MONITOR = { x: 0, y: 0, width: 1920, height: 1080 };
 
 function assertBounds(actual, expected) {
     for (const key of Object.keys(expected))
@@ -51,39 +50,19 @@ test('calculateScale: tiny monitors still get 100px usable space', () => {
 });
 
 test('calculatePivot: anchors to the dock edge', () => {
-    assertDeepEqual(calculatePivot('BOTTOM', false, false, 'START'), { pivotX: 0.5, pivotY: 1.0 });
-    assertDeepEqual(calculatePivot('TOP', false, false, 'CENTER'), { pivotX: 0.5, pivotY: 0.0 });
-    assertDeepEqual(calculatePivot('LEFT', false, true, 'CENTER'), { pivotX: 0.0, pivotY: 0.5 });
-    assertDeepEqual(calculatePivot('RIGHT', false, true, 'CENTER'), { pivotX: 1.0, pivotY: 0.5 });
-});
-
-test('calculatePivot: full-width bars follow icon alignment', () => {
-    assertDeepEqual(calculatePivot('BOTTOM', true, false, 'START'), { pivotX: 0.0, pivotY: 1.0 });
-    assertDeepEqual(calculatePivot('BOTTOM', true, false, 'END'), { pivotX: 1.0, pivotY: 1.0 });
-    assertDeepEqual(calculatePivot('RIGHT', true, true, 'START'), { pivotX: 1.0, pivotY: 0.0 });
+    assertDeepEqual(calculatePivot('BOTTOM'), { pivotX: 0.5, pivotY: 1.0 });
+    assertDeepEqual(calculatePivot('TOP'), { pivotX: 0.5, pivotY: 0.0 });
+    assertDeepEqual(calculatePivot('LEFT'), { pivotX: 0.0, pivotY: 0.5 });
+    assertDeepEqual(calculatePivot('RIGHT'), { pivotX: 1.0, pivotY: 0.5 });
 });
 
 test('calculateBackgroundBounds: floating dock hugs the box plus stroke', () => {
     assertBounds(
-        calculateBackgroundBounds(false, false, 'BOTTOM', 1, 1, 500, 60, MONITOR, 0.5, 1, 600, 100),
+        calculateBackgroundBounds('BOTTOM', 1, 500, 60, 600, 100),
         { bgX: 49, bgY: 38, bgW: 502, bgH: 62 }
     );
     assertBounds(
-        calculateBackgroundBounds(false, true, 'LEFT', 1, 2, 60, 500, MONITOR, 0, 0.5, 100, 600),
+        calculateBackgroundBounds('LEFT', 2, 60, 500, 100, 600),
         { bgX: 0, bgY: 48, bgW: 64, bgH: 504 }
-    );
-});
-
-test('calculateBackgroundBounds: full-width bar spans the monitor', () => {
-    assertBounds(
-        calculateBackgroundBounds(true, false, 'BOTTOM', 1, 1, 500, 60, MONITOR, 0.5, 1, 1920, 100),
-        { bgX: 0, bgY: 38, bgW: 1920, bgH: 62 }
-    );
-});
-
-test('calculateBackgroundBounds: full-width bar compensates for scale', () => {
-    assertBounds(
-        calculateBackgroundBounds(true, false, 'BOTTOM', 0.5, 1, 500, 60, MONITOR, 0.5, 1, 1920, 100),
-        { bgX: -960, bgW: 3840 }
     );
 });

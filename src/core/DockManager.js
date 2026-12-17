@@ -21,7 +21,6 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Settings } from './SettingsManager.js';
 import { queueLayoutRegionsUpdate } from './Compat.js';
-import { isDynamicPanelLayout, isFullBarLayout } from './LayoutMode.js';
 
 
 const FALLBACK_PANEL_HEIGHT = 27;
@@ -52,8 +51,7 @@ export default class DockManager {
 
         const actualMonitor = monitorResult.monitor;
         let topOffset = 0;
-        const isHybrid = Settings.hybridPanelMode;
-        if (!isHybrid && monitorResult.index === Main.layoutManager.primaryIndex && Main.panel && Main.panel.visible) {
+        if (monitorResult.index === Main.layoutManager.primaryIndex && Main.panel && Main.panel.visible) {
             topOffset = Main.panel.height || FALLBACK_PANEL_HEIGHT;
         }
 
@@ -66,26 +64,16 @@ export default class DockManager {
 
         const rawMargin = Math.max(0, Settings.dockMargin || 0);
         const pos = Settings.dockPosition;
-        const isDynamicPanel = isDynamicPanelLayout();
-        const isFullWidth = isFullBarLayout();
         const isNeverHide = Settings.hideMode === 'none';
-        const dynAlign = isDynamicPanel ? (Settings.dynamicPanelPosition || 'CENTER') : 'CENTER';
-        const edgeGap = Math.max(8, rawMargin);
 
         const aw = this.dockUI.actor.width;
         const ah = this.dockUI.actor.height;
 
         const resolveAxisX = () => {
-            if (isFullWidth) return workArea.x;
-            if (isDynamicPanel && dynAlign === 'START') return workArea.x + edgeGap;
-            if (isDynamicPanel && dynAlign === 'END') return workArea.x + workArea.width - aw - edgeGap;
             return workArea.x + (workArea.width - aw) / 2;
         };
 
         const resolveAxisY = () => {
-            if (isFullWidth) return workArea.y;
-            if (isDynamicPanel && dynAlign === 'START') return workArea.y + edgeGap;
-            if (isDynamicPanel && dynAlign === 'END') return workArea.y + workArea.height - ah - edgeGap;
             return workArea.y + (workArea.height - ah) / 2;
         };
 

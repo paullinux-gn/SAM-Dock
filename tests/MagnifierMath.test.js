@@ -25,17 +25,12 @@ import {
     axisSpan,
     isStaticItem,
     getFixedSlots,
-    getPanelSideActors,
-    isPointerInIconCorridor,
     isPointerWithinDockBounds,
 } from '../src/ui/magnifier/MagnifierMath.js';
 
 
 function withSettings(values, fn) {
     Settings.init(createFakeSettings({
-        'full-width': false,
-        'hybrid-panel-mode': false,
-        'dynamic-panel': false,
         'dock-position': 'BOTTOM',
         'icon-size': 48,
         'hover-zoom-radius': 2.0,
@@ -64,15 +59,13 @@ test('axisSpan: picks the axis that matches the dock orientation', () => {
     assertDeepEqual(axisSpan(actor, true), [20, 60]);
 });
 
-test('isStaticItem: separators, clocks and pills do not magnify', () => {
+test('isStaticItem: separators and static items do not magnify', () => {
     assertTrue(isStaticItem(new FakeActor({ styleClass: 'dock-separator' })));
-    assertTrue(isStaticItem(new FakeActor({ styleClass: 'clock-module extra' })));
     assertTrue(isStaticItem(new FakeActor({ _isStatic: true })));
 });
 
-test('isStaticItem: app buttons and the overflow button do magnify', () => {
+test('isStaticItem: app buttons do magnify', () => {
     assertFalse(isStaticItem(new FakeActor({ styleClass: 'dock-app-button' })));
-    assertFalse(isStaticItem(new FakeActor({ styleClass: 'dock-separator', _isOverflowBtn: true })));
     assertFalse(isStaticItem(new FakeActor({ styleClass: null })));
 });
 
@@ -101,10 +94,6 @@ test('getFixedSlots: reuses the cache until a button moves more than 2px', () =>
     assertFalse(getFixedSlots(dock, false, btns) === first, 'cache rebuilt:');
 });
 
-test('getPanelSideActors: empty outside panel mode', () => withSettings({}, () => {
-    assertDeepEqual(getPanelSideActors(new FakeActor()), { start: [], end: [] });
-}));
-
 test('isPointerWithinDockBounds: floating dock pads more toward the screen edge', () => withSettings({}, () => {
     const dock = { get_transformed_position: () => [500, 1000], get_transformed_size: () => [400, 80] };
     assertTrue(isPointerWithinDockBounds(dock, 700, 1040, false, true));
@@ -124,38 +113,4 @@ test('isPointerWithinDockBounds: background extends the floating bounds', () => 
     };
     assertTrue(isPointerWithinDockBounds(dock, 432, 1040, false, true));
     assertFalse(isPointerWithinDockBounds(dock, 431, 1040, false, true));
-}));
-
-test('isPointerWithinDockBounds: panel mode reaches past the icon box by the zoom radius', () => withSettings({ 'full-width': true }, () => {
-    const dock = { boxActor: new FakeActor({ x: 800, y: 1020, width: 320, height: 60 }) };
-    assertTrue(isPointerWithinDockBounds(dock, 686, 1050, false, true));
-    assertFalse(isPointerWithinDockBounds(dock, 685, 1050, false, true));
-    assertTrue(isPointerWithinDockBounds(dock, 1234, 1050, false, true));
-    assertFalse(isPointerWithinDockBounds(dock, 1235, 1050, false, true));
-}));
-
-test('isPointerInIconCorridor: floating docks have no corridor limit', () => withSettings({}, () => {
-    assertTrue(isPointerInIconCorridor(new FakeActor(), 0, 0, false));
-}));
-
-test('isPointerInIconCorridor: full-width bar limits magnification to the icon cluster', () => withSettings({ 'full-width': true }, () => {
-    const boxActor = new FakeActor({
-        x: 800, width: 320,
-        children: [new FakeActor({ x: 810, width: 50 }), new FakeActor({ x: 870, width: 50 })],
-    });
-    const dock = new FakeActor({ boxActor });
-    assertTrue(isPointerInIconCorridor(dock, 785, 0, false));
-    assertFalse(isPointerInIconCorridor(dock, 784, 0, false));
-    assertTrue(isPointerInIconCorridor(dock, 1135, 0, false));
-    assertFalse(isPointerInIconCorridor(dock, 1136, 0, false));
-}));
-
-test('isPointerInIconCorridor: children sticking out widen the corridor', () => withSettings({ 'full-width': true }, () => {
-    const boxActor = new FakeActor({
-        x: 800, width: 320,
-        children: [new FakeActor({ x: 1140, width: 50 }), new FakeActor({ x: 1300, width: 50, visible: false })],
-    });
-    const dock = new FakeActor({ boxActor });
-    assertTrue(isPointerInIconCorridor(dock, 1194, 0, false));
-    assertFalse(isPointerInIconCorridor(dock, 1195, 0, false));
 }));

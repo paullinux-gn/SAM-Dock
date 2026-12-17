@@ -42,7 +42,7 @@ const EDGE_DRIFT_PX = 14;
 const MIN_MOVE_PX = 1;
 
 const GHOST_TYPES = ['app', 'folder', 'module', 'minimized'];
-const ENTER_TYPES = ['app', 'folder', 'module', 'overflow', 'separator', 'music-pill', 'minimized'];
+const ENTER_TYPES = ['app', 'folder', 'module', 'separator', 'minimized'];
 
 
 function towardDockEdge(dockPos) {
@@ -129,7 +129,6 @@ export function releaseRemovedItems(dockUI, transition, keptKeys) {
 
     for (const [key, { actor, type }] of transition.actors) {
         if (keptKeys.has(key) || key === draggedOutKey || !GHOST_TYPES.includes(type)) continue;
-        if (actor === dockUI.musicPill || actor._isOverflowBtn) continue;
         spawnExitGhost(dockUI, actor, transition.rects.get(key));
     }
 }

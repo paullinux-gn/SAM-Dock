@@ -357,7 +357,7 @@ export default class AppContextMenu {
 
         if (!this.app.is_module && this.app.get_id && (!this.buttonActor || !this.buttonActor._inFolder)) {
             const isPinned = this.appManager.hasApp(this.app);
-            this.panel.add_child(createMenuItem(isPinned ? _('Unpin from Dhruva') : _('Pin to Dhruva'), () => {
+            this.panel.add_child(createMenuItem(isPinned ? _('Unpin from SAM-Dock') : _('Pin to SAM-Dock'), () => {
                 if (isPinned) this.appManager.removeApp(this.app);
                 else this.appManager.addApp(this.app);
                 this.dockUI.queueRender('incremental');
@@ -421,11 +421,11 @@ export default class AppContextMenu {
 
         if (shouldShowSettings) {
             if (!isAppGrid) addSeparator(this.panel);
-            this.panel.add_child(createMenuItem(_('Dhruva Settings'), () => {
+            this.panel.add_child(createMenuItem(_('SAM-Dock Settings'), () => {
                 this.hide();
                 const res = this.openPrefsCallback();
                 if (res && res.catch) {
-                    res.catch(e => console.warn('[Dhruva]', e.message));
+                    res.catch(e => console.warn('[SAM-Dock]', e.message));
                 }
             }, false, this));
         }
@@ -443,7 +443,7 @@ export default class AppContextMenu {
                 this.app.launch(0, -1, gpu);
                 Main.overview.hide();
             } catch (e) {
-                console.warn('[Dhruva] GPU launch failed:', e.message);
+                console.warn('[SAM-Dock] GPU launch failed:', e.message);
                 Main.notifyError(_('Unable to launch app'), e.message);
             }
         }, false, this);

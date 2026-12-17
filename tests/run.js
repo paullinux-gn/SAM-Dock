@@ -22,14 +22,12 @@ import System from 'system';
 import { runAll } from './lib/assert.js';
 
 import './SettingsManager.test.js';
-import './LayoutMode.test.js';
 import './AutoHideGeometry.test.js';
 import './DockGeometryCalculator.test.js';
 import './Color.test.js';
 import './MagnifierMath.test.js';
 import './LaunchMatcher.test.js';
 import './GpuLaunch.test.js';
-import './Presets.test.js';
 
 
 System.exit(runAll() > 0 ? 1 : 0);

@@ -19,12 +19,11 @@
 
 import { isActorAlive } from '../../core/ActorState.js';
 import { Settings } from '../../core/SettingsManager.js';
-import { isDynamicPanelLayout, isPanelOrFullWidth } from '../../core/LayoutMode.js';
 
 
 const CORRIDOR_BOX_PAD = 15;
 const CORRIDOR_CLUSTER_PAD = 4;
-const STATIC_STYLE_CLASSES = ['dock-separator', 'clock-module', 'dock-drag-handle', 'dhruva-music-pill'];
+const STATIC_STYLE_CLASSES = ["dock-separator", "dock-drag-handle"];
 
 export function easeOutCirc(t) {
     return Math.sqrt(1 - Math.pow(t - 1, 2));
@@ -45,29 +44,17 @@ export function getDockButtons(dockActor) {
             sClass.includes('dock-app-button') ||
             sClass.includes('dock-module') ||
             sClass.includes('trash-module') ||
-            sClass.includes('clock-module') ||
             sClass.includes('dock-separator') ||
-            sClass.includes('dhruva-music-pill') ||
-            c._isFolder || c._isGridBtn || c._isMusicPill || c._delegate
+            c._isFolder || c._isGridBtn || c._delegate
         ) {
             buttons.push(c);
         }
     });
 
-    if (Settings.hybridPanelMode) return buttons;
-
-    if (dockActor.extractedClock && isActorAlive(dockActor.extractedClock) && dockActor.extractedClock.get_parent() === dockActor) {
-        buttons.push(dockActor.extractedClock);
-    }
-    if (dockActor.extractedDesktop && isActorAlive(dockActor.extractedDesktop) && dockActor.extractedDesktop.get_parent() === dockActor) {
-        buttons.push(dockActor.extractedDesktop);
-    }
-
     return buttons;
 }
 
 export function isStaticItem(actor) {
-    if (actor._isOverflowBtn) return false;
     if (actor._isStatic) return true;
     const sClass = actor.get_style_class_name ? (actor.get_style_class_name() || '') : (actor.style_class || '');
     return STATIC_STYLE_CLASSES.some(name => sClass.includes(name));
@@ -77,77 +64,6 @@ export function axisSpan(actor, isVertical) {
     const [x, y] = actor.get_transformed_position();
     const [w, h] = actor.get_transformed_size();
     return isVertical ? [y, y + h] : [x, x + w];
-}
-
-function isVerticalDockPosition(dockUI) {
-    return dockUI.dockPosition === 'LEFT' || dockUI.dockPosition === 'RIGHT';
-}
-
-export function getPanelSideActors(dockActor) {
-    const dockUI = dockActor._dockUI;
-    if (!Settings.hybridPanelMode || !dockUI || !dockUI.panelIntegrator) return { start: [], end: [] };
-
-    const integrator = dockUI.panelIntegrator;
-    return {
-        start: [integrator.leftContainer].filter(actor => isActorAlive(actor)),
-        end: [integrator.container, dockUI.extractedDesktop, dockUI.panelSeparator].filter(actor => isActorAlive(actor)),
-    };
-}
-
-export function isPointerOnPanelItems(dockActor, px, py) {
-    const { start, end } = getPanelSideActors(dockActor);
-    return [...start, ...end].some(actor => {
-        if (!actor.visible || !actor.reactive) return false;
-        const [x, y] = actor.get_transformed_position();
-        const [w, h] = actor.get_transformed_size();
-        return px >= x && px <= x + w && py >= y && py <= y + h;
-    });
-}
-
-export function isPointerInIconCorridor(dockActor, px, py, isVertical) {
-    if (isPointerOnPanelItems(dockActor, px, py)) return false;
-    if (!isPanelOrFullWidth() || !isActorAlive(dockActor.boxActor)) return true;
-
-    const [boxStart, boxEnd] = axisSpan(dockActor.boxActor, isVertical);
-    let start = boxStart - CORRIDOR_BOX_PAD;
-    let end = boxEnd + CORRIDOR_BOX_PAD;
-
-    for (const child of dockActor.boxActor.get_children()) {
-        if (!isActorAlive(child) || !child.visible) continue;
-        const [childStart, childEnd] = axisSpan(child, isVertical);
-        start = Math.min(start, childStart - CORRIDOR_CLUSTER_PAD);
-        end = Math.max(end, childEnd + CORRIDOR_CLUSTER_PAD);
-    }
-
-    const pointer = isVertical ? py : px;
-    return pointer >= start && pointer <= end;
-}
-
-export function syncPanelSidesToBackground(dockActor) {
-    const { start, end } = getPanelSideActors(dockActor);
-    if (start.length === 0 && end.length === 0) return;
-
-    const bg = dockActor.bgActor;
-    const isVertical = isVerticalDockPosition(dockActor._dockUI);
-    const axis = isVertical ? 'translation_y' : 'translation_x';
-    let startMove = 0;
-    let endMove = 0;
-
-    if (isDynamicPanelLayout() && isActorAlive(bg) && bg._baseW !== undefined) {
-        const base = isVertical ? bg._baseY : bg._baseX;
-        const baseSize = isVertical ? bg._baseH : bg._baseW;
-        const pos = isVertical ? bg.y : bg.x;
-        const size = isVertical ? bg.height : bg.width;
-        startMove = base - pos;
-        endMove = (pos + size) - (base + baseSize);
-    }
-
-    start.forEach(actor => {
-        actor[axis] = -startMove;
-    });
-    end.forEach(actor => {
-        actor[axis] = endMove;
-    });
 }
 
 export function getFixedSlots(dockActor, isVertical, btns) {
@@ -207,37 +123,24 @@ export function getFixedSlots(dockActor, isVertical, btns) {
 }
 
 export function isPointerWithinDockBounds(dockActor, px, py, isVertical, settings) {
-    const isPanelOrFull = isPanelOrFullWidth();
 
     let boundsLeft, boundsRight, boundsTop, boundsBottom;
 
-    if (isPanelOrFull && dockActor.boxActor && isActorAlive(dockActor.boxActor)) {
-        const [bx, by] = dockActor.boxActor.get_transformed_position();
-        const [bw, bh] = dockActor.boxActor.get_transformed_size();
-        const iconSize = Settings.iconSize || 48;
-        const extraReach = iconSize * (Settings.hoverZoomRadius || 3.0);
+    const [dx, dy] = dockActor.get_transformed_position();
+    const [dw, dh] = dockActor.get_transformed_size();
 
-        boundsLeft = isVertical ? bx : bx - extraReach;
-        boundsRight = isVertical ? bx + bw : bx + bw + extraReach;
-        boundsTop = isVertical ? by - extraReach : by;
-        boundsBottom = isVertical ? by + bh + extraReach : by + bh;
-    } else {
-        const [dx, dy] = dockActor.get_transformed_position();
-        const [dw, dh] = dockActor.get_transformed_size();
+    boundsLeft = dx;
+    boundsRight = dx + dw;
+    boundsTop = dy;
+    boundsBottom = dy + dh;
 
-        boundsLeft = dx;
-        boundsRight = dx + dw;
-        boundsTop = dy;
-        boundsBottom = dy + dh;
-
-        if (dockActor.bgActor) {
-            const [bx, by] = dockActor.bgActor.get_transformed_position();
-            const [bw, bh] = dockActor.bgActor.get_transformed_size();
-            boundsLeft = Math.min(boundsLeft, bx);
-            boundsRight = Math.max(boundsRight, bx + bw);
-            boundsTop = Math.min(boundsTop, by);
-            boundsBottom = Math.max(boundsBottom, by + bh);
-        }
+    if (dockActor.bgActor) {
+        const [bx, by] = dockActor.bgActor.get_transformed_position();
+        const [bw, bh] = dockActor.bgActor.get_transformed_size();
+        boundsLeft = Math.min(boundsLeft, bx);
+        boundsRight = Math.max(boundsRight, bx + bw);
+        boundsTop = Math.min(boundsTop, by);
+        boundsBottom = Math.max(boundsBottom, by + bh);
     }
 
     const pos = settings ? (Settings.dockPosition || 'BOTTOM') : 'BOTTOM';

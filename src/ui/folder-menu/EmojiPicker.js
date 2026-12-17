@@ -25,7 +25,7 @@ import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.j
 
 import emojisData from '../emojis.js';
 import { BlurPanel } from '../blur/BlurPanel.js';
-import { CrispLabel } from '../modules/music/CrispLabel.js';
+import { CrispLabel } from '../shared/CrispLabel.js';
 import { isActorAlive, setBoxVertical } from '../../core/Utils.js';
 import { resolvePopupBubbleColors } from '../dock/DockThemeResolver.js';
 

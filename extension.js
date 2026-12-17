@@ -17,34 +17,25 @@
 */
 
 
-import Meta from 'gi://Meta';
 import GLib from 'gi://GLib';
-import Shell from 'gi://Shell';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { destroyUtils } from './src/core/Utils.js';
 import { Settings } from './src/core/SettingsManager.js';
-import { migrateLegacyPaths } from './src/core/DataPaths.js';
 import { TimeoutTracker } from './src/core/TimeoutTracker.js';
-import { migrateSettings } from './src/core/SettingsMigration.js';
-import QuickLaunchManager from './src/core/QuickLaunchManager.js';
 import MultiMonitorController from './src/core/MultiMonitorController.js';
 
 
-const SHORTCUT_KEY = 'toggle-independent-dock-shortcut';
 const MONITORS_SETTLE_MS = 500;
 
-const RELOAD_KEYS = ['dock-position', 'independent-dock', 'full-width', 'hybrid-panel-mode', 'start-menu'];
+const RELOAD_KEYS = ['dock-position'];
 
-export default class DhruvaExtension extends Extension {
+export default class SamDockExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
-        migrateLegacyPaths(this._settings);
-        migrateSettings(this._settings, this.metadata['version-name']);
         Settings.init(this._settings);
         this._timers = new TimeoutTracker();
-        this._isShortcutRegistered = false;
         this._monitorsChangedId = 0;
 
         this._monitorController = new MultiMonitorController(this._settings, () => this.openPreferences(), this.uuid);
@@ -63,39 +54,18 @@ export default class DhruvaExtension extends Extension {
 
         for (const key of RELOAD_KEYS)
             this._settings.connectObject(`changed::${key}`, () => this._monitorController.reloadDocks(), this);
-        this._settings.connectObject(`changed::${SHORTCUT_KEY}`, () => this._syncShortcut(), this);
 
-        this._syncShortcut();
         this._monitorController.reloadDocks();
-        this._quickLaunchManager = new QuickLaunchManager(this._settings, () => this._monitorController.getQuickLaunchDock());
     }
 
-    _syncShortcut() {
-        if (this._isShortcutRegistered) {
-            Main.wm.removeKeybinding(SHORTCUT_KEY);
-            this._isShortcutRegistered = false;
-        }
-
-        const [accelerator] = this._settings.get_strv(SHORTCUT_KEY);
-        if (!accelerator || !accelerator.trim()) return;
-
-        Main.wm.addKeybinding(SHORTCUT_KEY, this._settings, Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
-            () => { Settings.independentDock = !Settings.independentDock; });
-        this._isShortcutRegistered = true;
-    }
 
     disable() {
-        if (this._isShortcutRegistered) Main.wm.removeKeybinding(SHORTCUT_KEY);
-        this._isShortcutRegistered = false;
 
         Main.layoutManager.disconnectObject(this);
         this._settings.disconnectObject(this);
         this._timers.destroy();
         this._timers = null;
 
-        this._quickLaunchManager.destroy();
-        this._quickLaunchManager = null;
         this._monitorController.destroy();
         this._monitorController = null;
 

@@ -485,8 +485,7 @@ export function populateTooltipContent(dockActor, btn, appName, settings) {
         }
 
         const dockPosStr = Settings.dockPosition || 'BOTTOM';
-        const btnClassStr = btn.get_style_class_name ? btn.get_style_class_name() : (btn.style_class || '');
-        const gapAmt = (btnClassStr.includes('clock-module') || appName === 'Date & Time') ? 24 : 22;
+        const gapAmt = 22;
 
         let tx = 0;
         let ty = 0;

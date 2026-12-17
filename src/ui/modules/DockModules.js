@@ -29,20 +29,17 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import { applyIconFilter } from '../DragDrop.js';
-import { buildClockModule } from './ClockModule.js';
 import { buildTrashModule } from './TrashModule.js';
 import { userCacheDir } from '../../core/DataPaths.js';
 import { buildAppGridModule } from './AppGridModule.js';
 import ScrollManager from '../../core/ScrollManager.js';
 import { Settings } from '../../core/SettingsManager.js';
-import { isPanelOrFullWidth } from '../../core/LayoutMode.js';
 import AppContextMenu from '../context-menu/AppContextMenu.js';
 import { animateIconClick } from '../effects/IconClickEffect.js';
 import { buildSystemFoldersModule } from './SystemFoldersModule.js';
 import { setMagnifierPauseState } from '../magnifier/MagnifierState.js';
 import { animateMinimize, animateRestore } from '../effects/WindowEffects.js';
 import { getIndicatorProps, filterActiveWindows } from '../dock/DockRenderer.js';
-import { buildDesktopButtonModule, toggleDesktop } from './DesktopButtonModule.js';
 import { createIndicatorBox, attachHoverBackground, attachCrispIcon } from '../dock/DockButtonBase.js';
 
 
@@ -131,9 +128,7 @@ function getCrispEmojiIcon(emojiText, size) {
 
 export function buildModules(dockUI, iconSize) {
     const systemModules = [];
-    let clockModule = null;
     let gridModule = null;
-    let desktopModule = null;
     const isVertical = dockUI.dockPosition === 'LEFT' || dockUI.dockPosition === 'RIGHT';
     const hoverZoom = Settings.hoverZoom;
     const zoomFactor = Settings.hoverZoomFactor;
@@ -388,15 +383,6 @@ export function buildModules(dockUI, iconSize) {
         gridModule = buildAppGridModule(dockUI, iconSize, actualMaxZoom);
     }
 
-    if (Settings.showDesktopButton) {
-        if (isPanelOrFullWidth()) {
-            desktopModule = buildDesktopButtonModule(dockUI);
-        } else {
-            desktopModule = createBtn('user-desktop', _('Show Desktop'), () => {
-                toggleDesktop(dockUI);
-            });
-        }
-    }
 
     const folders = buildSystemFoldersModule(dockUI, createBtn, toggleAppWindow);
     systemModules.push(...folders);
@@ -405,12 +391,9 @@ export function buildModules(dockUI, iconSize) {
         systemModules.push(buildTrashModule(dockUI, createBtn, toggleAppWindow));
     }
 
-    clockModule = buildClockModule(dockUI);
 
     return {
         systemModules,
-        clockModule,
         gridModule,
-        desktopModule,
     };
 }

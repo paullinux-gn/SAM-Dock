@@ -56,7 +56,7 @@ export function startDragLoop(dockActor, isVertical, settings) {
                         mode: Clutter.AnimationMode.EASE_OUT_QUAD,
                     });
                 });
-                if (dockActor.bgActor && !dockActor._isFullWidth) {
+                if (dockActor.bgActor) {
                     const baseX = dockActor.bgActor._baseX !== undefined ? dockActor.bgActor._baseX : dockActor.bgActor.x;
                     const baseY = dockActor.bgActor._baseY !== undefined ? dockActor.bgActor._baseY : dockActor.bgActor.y;
                     const baseW = dockActor.bgActor._baseW || dockActor.bgActor.width;

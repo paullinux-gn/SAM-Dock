@@ -22,7 +22,6 @@ import Clutter from 'gi://Clutter';
 
 import { isActorAlive } from '../../core/Utils.js';
 import { getDockButtons } from './MagnifierMath.js';
-import { isFullBarLayout } from '../../core/LayoutMode.js';
 import { TimeoutTracker } from '../../core/TimeoutTracker.js';
 import { setCrispIconHiRes } from '../dock/DockButtonBase.js';
 import { clearTooltipDelay, hideTooltip } from './MagnifierTooltip.js';
@@ -135,9 +134,8 @@ export function resetMagnification(dockActor, duration = 200, lockEngine = false
         }
     }
 
-    const isFullBar = isFullBarLayout();
 
-    if (isActorAlive(dockActor.bgActor) && !isFullBar) {
+    if (isActorAlive(dockActor.bgActor)) {
         dockActor.bgActor.remove_all_transitions();
         dockActor.bgActor.scale_x = 1.0;
         dockActor.bgActor.scale_y = 1.0;
@@ -177,12 +175,6 @@ export function resetMagnification(dockActor, duration = 200, lockEngine = false
             });
             dockActor.bgActor._isMagResetting = true;
         }
-    } else if (isActorAlive(dockActor.bgActor) && isFullBar) {
-        dockActor.bgActor.remove_all_transitions();
-        dockActor.bgActor.scale_x = 1.0;
-        dockActor.bgActor.scale_y = 1.0;
-        dockActor.bgActor.translation_x = 0;
-        dockActor.bgActor.translation_y = 0;
     }
 
     dockActor._structureChanged = false;
@@ -195,7 +187,6 @@ export function teardownMagnification(dockActor) {
 
         if (dockActor._magTimers) {
             if (dockActor._leaveCheckId) dockActor._magTimers.remove(dockActor._leaveCheckId);
-            if (dockActor._postClickTimerId) dockActor._magTimers.remove(dockActor._postClickTimerId);
             if (dockActor._suppressTimerId) dockActor._magTimers.remove(dockActor._suppressTimerId);
             if (dockActor._tooltipWatchId) dockActor._magTimers.remove(dockActor._tooltipWatchId);
             if (dockActor._tooltipDelayId) dockActor._magTimers.remove(dockActor._tooltipDelayId);
@@ -206,7 +197,6 @@ export function teardownMagnification(dockActor) {
         }
 
         dockActor._leaveCheckId = 0;
-        dockActor._postClickTimerId = 0;
         dockActor._suppressTimerId = 0;
         dockActor._tooltipWatchId = 0;
         dockActor._tooltipDelayId = 0;

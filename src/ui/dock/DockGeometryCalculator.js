@@ -37,7 +37,7 @@ export function calculateScale(isVertical, baseContentSize, maxZoomFactor, iconS
     return Math.max(0.20, Math.min(1.0, requiredScale));
 }
 
-export function calculatePivot(pos, isFullWidth, isVertical, alignment) {
+export function calculatePivot(pos) {
     let pivotX = 0.5;
     let pivotY = 0.5;
 
@@ -46,46 +46,24 @@ export function calculatePivot(pos, isFullWidth, isVertical, alignment) {
     else if (pos === 'TOP') pivotY = 0.0;
     else if (pos === 'BOTTOM') pivotY = 1.0;
 
-    if (isFullWidth) {
-        if (!isVertical) {
-            if (alignment === 'START') pivotX = 0.0;
-            else if (alignment === 'END') pivotX = 1.0;
-        } else {
-            if (alignment === 'START') pivotY = 0.0;
-            else if (alignment === 'END') pivotY = 1.0;
-        }
-    }
     return { pivotX, pivotY };
 }
 
-export function calculateBackgroundBounds(isFullWidth, isVertical, pos, scale, sWidth, boxW, boxH, monitor, pivotX, pivotY, actorW, actorH) {
+export function calculateBackgroundBounds(pos, sWidth, boxW, boxH, actorW, actorH) {
     let bgX = 0;
     let bgY = 0;
     let bgW = 0;
     let bgH = 0;
 
-    if (isFullWidth) {
-        bgW = isVertical ? boxW + (sWidth * 2) : monitor.width / scale;
-        bgH = isVertical ? monitor.height / scale : boxH + (sWidth * 2);
+    bgW = boxW + (sWidth * 2);
+    bgH = boxH + (sWidth * 2);
+    bgX = (actorW - bgW) / 2;
+    bgY = (actorH - bgH) / 2;
 
-        if (!isVertical) {
-            bgX = -pivotX * monitor.width * ((1.0 / scale) - 1.0);
-            bgY = pos === 'BOTTOM' ? actorH - bgH : (pos === 'TOP' ? 0 : (actorH - bgH) / 2);
-        } else {
-            bgY = -pivotY * monitor.height * ((1.0 / scale) - 1.0);
-            bgX = pos === 'RIGHT' ? actorW - bgW : (pos === 'LEFT' ? 0 : (actorW - bgW) / 2);
-        }
-    } else {
-        bgW = boxW + (sWidth * 2);
-        bgH = boxH + (sWidth * 2);
-        bgX = (actorW - bgW) / 2;
-        bgY = (actorH - bgH) / 2;
-
-        if (pos === 'BOTTOM') bgY = actorH - bgH;
-        else if (pos === 'TOP') bgY = 0;
-        else if (pos === 'LEFT') bgX = 0;
-        else if (pos === 'RIGHT') bgX = actorW - bgW;
-    }
+    if (pos === 'BOTTOM') bgY = actorH - bgH;
+    else if (pos === 'TOP') bgY = 0;
+    else if (pos === 'LEFT') bgX = 0;
+    else if (pos === 'RIGHT') bgX = actorW - bgW;
 
     return { bgX, bgY, bgW, bgH };
 }

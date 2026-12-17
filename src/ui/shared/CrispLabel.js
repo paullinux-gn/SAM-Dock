@@ -22,11 +22,11 @@ import Pango from 'gi://Pango';
 import GObject from 'gi://GObject';
 import PangoCairo from 'gi://PangoCairo';
 
-import { isActorAlive } from '../../../core/Utils.js';
+import { isActorAlive } from '../../core/Utils.js';
 
 
 export const CrispLabel = GObject.registerClass({
-    GTypeName: 'DhruvaCrispLabel',
+    GTypeName: 'SamDockCrispLabel',
     Properties: {
         'text': GObject.ParamSpec.string(
             'text', 'text', 'text',

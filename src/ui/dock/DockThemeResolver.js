@@ -20,7 +20,6 @@
 import Gio from 'gi://Gio';
 
 import { Settings } from '../../core/SettingsManager.js';
-import { isFullBarLayout } from '../../core/LayoutMode.js';
 import { hexToRgba, isActorAlive } from '../../core/Utils.js';
 import { DockThemes, applyDockTheme, extractWallpaperDominantColor, getChameleonAccentColor } from '../Themes.js';
 
@@ -108,8 +107,7 @@ export function resolvePopupBubbleColors(dockUI) {
 export function applyDynamicStyles(dockUI) {
     if (!isActorAlive(dockUI.actor) || !dockUI.actor.is_mapped()) return;
 
-    const isFullWidth = isFullBarLayout();
-    const radius = isFullWidth ? 0 : (dockUI.settings ? dockUI.settings.get_int('border-radius') : 20);
+    const radius = (dockUI.settings ? dockUI.settings.get_int('border-radius') : 20);
     const isBlurEnabled = dockUI.settings ? dockUI.settings.get_boolean('blur-enabled') : false;
 
     if (isBlurEnabled) {
@@ -126,7 +124,7 @@ export function applyDynamicStyles(dockUI) {
     }
 
     const sWidth = Settings.strokeWidth;
-    const borderStyle = sWidth > 0 && !isFullWidth 
+    const borderStyle = sWidth > 0
         ? `border: ${sWidth}px solid ${hexToRgba(Settings.strokeColor, Settings.strokeOpacity / 100.0)};` 
         : '';
 
@@ -160,12 +158,10 @@ export function applyDynamicStyles(dockUI) {
     const isVertical = dockUI.dockPosition === 'LEFT' || dockUI.dockPosition === 'RIGHT';
     const sidePad = Settings.dockPadding;
     const heightPad = Settings.dockHeight || 6;
-    const safeSidePad = isFullWidth ? sidePad : Math.max(sidePad, Math.ceil(radius * 0.45));
+    const safeSidePad = Math.max(sidePad, Math.ceil(radius * 0.45));
     const safeHeightPad = Math.max(heightPad, 4);
 
-    const boxPad = isFullWidth
-        ? (isVertical ? `4px ${safeHeightPad}px` : `${safeHeightPad}px 4px`)
-        : (isVertical ? `${safeSidePad}px ${safeHeightPad}px` : `${safeHeightPad}px ${safeSidePad}px`);
+    const boxPad = (isVertical ? `${safeSidePad}px ${safeHeightPad}px` : `${safeHeightPad}px ${safeSidePad}px`);
 
     const gap = Settings.iconSpacing;
     dockUI.boxActor.set_style(`background-color: transparent; padding: ${boxPad}; spacing: ${gap}px;`);
@@ -173,20 +169,6 @@ export function applyDynamicStyles(dockUI) {
     const tooltipColors = resolveTooltipColors(dockUI, currentTheme);
     dockUI.actor._tooltipBg = tooltipColors.css;
     dockUI.actor._tooltipFg = tooltipColors.fg;
-    dockUI.actor._clockFg = tooltipColors.fg;
-
-    if (isActorAlive(dockUI.boxActor)) {
-        dockUI.boxActor.get_children().forEach(c => {
-            if (!isActorAlive(c)) return;
-            if (c.has_style_class_name && c.has_style_class_name('clock-module')) {
-                const label = c.get_child ? c.get_child() : null;
-                if (isActorAlive(label)) {
-                    const fontSize = Settings.clockFontSize || 15;
-                    label.set_style(`color: ${dockUI.actor._clockFg}; font-size: ${fontSize}px; font-weight: 700; text-shadow: 0px 1px 3px rgba(0,0,0,0.7); padding: 0 2px;`);
-                }
-            }
-        });
-    }
 
     if (isBlurEnabled && dockUI._syncBlurGeometry) {
         dockUI._syncBlurGeometry();

@@ -26,7 +26,6 @@ import * as Layout from 'resource:///org/gnome/shell/ui/layout.js';
 
 import { isActorAlive } from '../Utils.js';
 import { hasPointerBarriers } from '../Compat.js';
-import { isFullBarLayout } from '../LayoutMode.js';
 import { clampSpan, getTriggerRect } from './AutoHideGeometry.js';
 import { Settings } from '../SettingsManager.js';
 import { TimeoutTracker } from '../TimeoutTracker.js';
@@ -127,14 +126,9 @@ export class EdgeDetection {
 
     _getBarrierProps(monitor) {
         const actor = this.dockUI.actor;
-        const isFullBar = isFullBarLayout();
 
-        const [xStart, xEnd] = isFullBar
-            ? [monitor.x, monitor.x + monitor.width]
-            : clampSpan(monitor.x, monitor.width, actor.x, actor.width * (actor.scale_x || 1.0));
-        const [yStart, yEnd] = isFullBar
-            ? [monitor.y, monitor.y + monitor.height]
-            : clampSpan(monitor.y, monitor.height, actor.y, actor.height * (actor.scale_y || 1.0));
+        const [xStart, xEnd] = clampSpan(monitor.x, monitor.width, actor.x, actor.width * (actor.scale_x || 1.0));
+        const [yStart, yEnd] = clampSpan(monitor.y, monitor.height, actor.y, actor.height * (actor.scale_y || 1.0));
 
         if (xEnd <= xStart || yEnd <= yStart) return null;
 
@@ -176,7 +170,7 @@ export class EdgeDetection {
         const monitor = this._getMonitor();
         if (!monitor) return;
 
-        const source = isFullBarLayout() ? monitor : this.dockUI.actor;
+        const source = this.dockUI.actor;
         const depth = this.dockUI.isOnSharedMonitorEdge() ? SHARED_EDGE_TRIGGER_DEPTH_PX : TRIGGER_DEPTH_PX;
         const rect = getTriggerRect(this.dockUI.dockPosition, monitor, source, depth);
         this.triggerActor.set_position(rect.x, rect.y);

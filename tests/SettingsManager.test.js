@@ -45,8 +45,8 @@ test('Settings: every key exists in the gschema with the matching type', () => {
 
 test('Settings: returns neutral values before init', () => {
     assertEqual(Settings.iconSize, 0);
-    assertEqual(Settings.hybridPanelMode, false);
-    assertEqual(Settings.trayInline, false);
+    assertEqual(Settings.hoverZoom, false);
+    assertEqual(Settings.showTrash, false);
     assertEqual(Settings.dockPosition, '');
     assertDeepEqual(Settings.customFolders, []);
 });
@@ -63,19 +63,19 @@ test('Settings: reads typed values from GSettings', () => {
 });
 
 test('Settings: setter writes to GSettings', () => {
-    const fake = createFakeSettings({ 'independent-dock': false });
+    const fake = createFakeSettings({ 'blur-enabled': false });
     Settings.init(fake);
     try {
-        Settings.independentDock = true;
-        assertEqual(fake.values['independent-dock'], true);
+        Settings.blurEnabled = true;
+        assertEqual(fake.values['blur-enabled'], true);
     } finally {
         Settings.destroy();
     }
 });
 
 test('Settings: setter before init is a no-op', () => {
-    Settings.independentDock = true;
-    assertEqual(Settings.independentDock, false);
+    Settings.blurEnabled = true;
+    assertEqual(Settings.blurEnabled, false);
 });
 
 test('Settings: JSON array keys parse valid arrays', () => {

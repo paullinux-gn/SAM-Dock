@@ -22,7 +22,6 @@ import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
-import { MusicPill } from '../modules/MusicPill.js';
 import { updateLayout } from './DockLayoutEngine.js';
 import { Settings } from '../../core/SettingsManager.js';
 import { buildModules } from '../modules/DockModules.js';
@@ -30,25 +29,18 @@ import WorkspaceFilter from '../../core/WorkspaceFilter.js';
 import { applyDynamicStyles } from './DockThemeResolver.js';
 import { minimizeOrder } from '../effects/WindowEffects.js';
 import { setupMagnification } from '../magnifier/Magnifier.js';
-import { HYBRID_PANEL_CONFIG } from '../../core/PanelConfig.js';
 import { buildMinimizedWindowButton } from './MinimizedWindowButton.js';
 import { applyRealtimeFrame } from '../magnifier/MagnifierFrameEngine.js';
 import { isPointerWithinDockBounds } from '../magnifier/MagnifierMath.js';
-import { DockOverflowMenu, OVERFLOW_BUTTON_KEY } from './DockOverflowMenu.js';
 import { setEdgePivot, counterScaleButtonIndicators } from './DockButtonBase.js';
-import { isDynamicPanelLayout, isPanelOrFullWidth } from '../../core/LayoutMode.js';
 import { resetMagnification, teardownMagnification } from '../magnifier/MagnifierReset.js';
 import { isActorAlive, markActorDisposed, extractIconDominantColor } from '../../core/Utils.js';
 import { captureDockTransition, releaseRemovedItems, playDockTransition } from './DockTransitions.js';
-import { createSeparator, separatorPrefix, buildAppButton, buildFolderButton } from './DockItemBuilder.js';
+import { createSeparator, buildAppButton, buildFolderButton } from './DockItemBuilder.js';
 
 
 const POST_CLICK_DELAY_MS = 860;
 
-const OVERFLOW_KEEP_TYPES = ['folder', 'module', 'music-pill', 'grid', 'clock', 'desktop'];
-const DOCK_BOX_EDGE_PADDING = 8;
-const SEPARATOR_MARGIN = 8;
-const CLOCK_FALLBACK_SPAN = 90;
 
 const SYSTEM_MODULES = [
     ['home', 'user-home'],
@@ -69,11 +61,6 @@ const TASKBAR_WINDOW_TYPES = [
 
 function _isVerticalDock(dockUI) {
     return dockUI.dockPosition === 'LEFT' || dockUI.dockPosition === 'RIGHT';
-}
-
-function _naturalSpan(actor, isVertical) {
-    const [, natural] = isVertical ? actor.get_preferred_height(-1) : actor.get_preferred_width(-1);
-    return natural;
 }
 
 function _styleClassOf(actor) {
@@ -164,12 +151,10 @@ export function getIndicatorProps(dockUI, appOrIcon = null) {
 function extractActorId(c) {
     if (!c) return null;
     if (c._entityId) return c._entityId;
-    if (c._isOverflowBtn) return OVERFLOW_BUTTON_KEY;
     if (c._delegate && c._delegate.app && c._delegate.app.get_id) return c._delegate.app.get_id();
     if (c._delegate && c._delegate.isFolder && c._delegate.folderData) return `folder:${c._delegate.folderData.id}`;
     if (c._sepId) return c._sepId;
     if (c.has_style_class_name && c.has_style_class_name('dock-separator')) return c._sepId || 'dhruva-sep-default';
-    if (c.has_style_class_name && c.has_style_class_name('clock-module')) return 'dhruva-clock';
 
     const sClass = _styleClassOf(c);
     if (sClass.includes('dock-grid-button') || sClass.includes('grid-button') || c._isGridBtn) return 'dhruva-grid-button';
@@ -180,35 +165,19 @@ function extractActorId(c) {
         if (childClass.includes('dock-grid-icon') || childClass.includes('grid-button')) return 'dhruva-grid-button';
     }
 
-    if (sClass.includes('desktop-module') || c._isDesktopBtn) return 'dhruva-desktop-module';
-    if (sClass.includes('dhruva-music-pill') || c._isMusicPill) return 'dhruva-music-pill';
     if (c._modType) return `dhruva-sys-${c._modType}`;
 
     return null;
 }
 
 function _computeDesiredState(dockUI) {
-    const isPanelOrFull = isPanelOrFullWidth();
-    const isVerticalDock = _isVerticalDock(dockUI);
-    const showClock = Settings.showClock && !dockUI.isOverviewActive;
     const showGridBtn = Settings.showGridButton;
 
     const gridPos = Settings.gridButtonPosition || 'END';
 
-    const rawClockPos = Settings.clockPosition || 'END';
-    const clockPos = (rawClockPos === 'RIGHT_END' && !isPanelOrFull) ? 'END' : rawClockPos;
-
-    const extractClock = isPanelOrFull && clockPos === 'RIGHT_END';
-
-    const showMusicPill = Settings.showMusicPill;
-    const musicPillPos = Settings.musicPillPosition || 'START';
-
     const desiredState = [];
 
     const startModuleKeys = [];
-    if (!extractClock && clockPos === 'START' && showClock) {
-        startModuleKeys.push({ key: 'dhruva-clock', type: 'clock', entity: null });
-    }
     if (showGridBtn && gridPos === 'START') {
         startModuleKeys.push({ key: 'dhruva-grid-button', type: 'grid', entity: null });
     }
@@ -219,9 +188,6 @@ function _computeDesiredState(dockUI) {
         }
     }
 
-    if (showMusicPill && musicPillPos === 'START' && !isVerticalDock) {
-        desiredState.push({ key: 'dhruva-music-pill', type: 'music-pill', entity: null });
-    }
 
     const folders = (dockUI.folderManager && dockUI.folderManager.getFolders) ? dockUI.folderManager.getFolders() : [];
     const appsInFolders = new Set();
@@ -324,14 +290,8 @@ function _computeDesiredState(dockUI) {
 
     for (let i = 0; i < unpinnedItems.length; i++) desiredState.push(unpinnedItems[i]);
 
-    if (showMusicPill && musicPillPos === 'END' && !isVerticalDock) {
-        desiredState.push({ key: 'dhruva-music-pill', type: 'music-pill', entity: null });
-    }
 
     const endModuleKeys = Settings.minimizedThumbnails ? _minimizedWindowItems(dockUI) : [];
-    if (Settings.showDesktopButton && !isPanelOrFull) {
-        endModuleKeys.push({ key: 'dhruva-desktop-module', type: 'desktop', entity: null });
-    }
 
     for (let i = 0; i < SYSTEM_MODULES.length; i++) {
         const [modName, iconName] = SYSTEM_MODULES[i];
@@ -382,13 +342,6 @@ function _computeDesiredState(dockUI) {
         for (let i = 0; i < endModuleKeys.length; i++) desiredState.push(endModuleKeys[i]);
     }
 
-    if (!extractClock && clockPos !== 'START' && showClock) {
-        if (Settings.showModuleSeparator) {
-            desiredState.push({ key: 'dhruva-sep-clock', type: 'separator', sepKind: 'module' });
-        }
-        desiredState.push({ key: 'dhruva-clock', type: 'clock', entity: null });
-    }
-
     for (let index = 0; index < desiredState.length; index++) {
         desiredState[index].position = index;
     }
@@ -397,219 +350,8 @@ function _computeDesiredState(dockUI) {
 }
 
 
-function _cacheItemSpans(dockUI) {
-    const isVertical = _isVerticalDock(dockUI);
-    const spans = new Map();
-    for (const [key, entry] of dockUI._actorRegistry) {
-        if (entry.type === 'overflow') continue;
-        const span = entry.actor.visible ? _naturalSpan(entry.actor, isVertical) : 0;
-        spans.set(key, { type: entry.type, span });
-    }
-    dockUI._itemSpans = spans;
-}
-
-function _measureAppSlot(_dockUI) {
-    return (Settings.iconSize || 48) + 4;
-}
-
-function _itemSpan(dockUI, item, appSlot) {
-    if (item.type === 'music-pill') {
-        const pill = dockUI.musicPill;
-        return pill && pill.visible ? _naturalSpan(pill, _isVerticalDock(dockUI)) : 0;
-    }
-    if (item.type === 'app' || item.type === 'folder' || item.type === 'grid' || item.type === 'module' || item.type === 'minimized') {
-        return appSlot;
-    }
-
-    const cached = dockUI._itemSpans.get(item.key);
-    if (cached && cached.span > 0) return cached.span;
-
-    switch (item.type) {
-        case 'separator':
-            return dockUI.settings.get_int(`${separatorPrefix(item.sepKind)}-width`) + SEPARATOR_MARGIN;
-        case 'clock': return CLOCK_FALLBACK_SPAN;
-        case 'desktop': return Settings.desktopBtnWidth + SEPARATOR_MARGIN;
-        default: return appSlot;
-    }
-}
-
-function _measureFreeCorridor(dockUI, isVertical) {
-    const cfg = HYBRID_PANEL_CONFIG;
-    const leftBox = dockUI.panelIntegrator.leftContainer;
-    const rightBox = dockUI.panelIntegrator.container;
-    const isDynamicPanel = isDynamicPanelLayout();
-    const hasStartItems = dockUI.panelIntegrator.hasStartItems();
-
-    const fullGapStart = isVertical ? cfg.DOCK_GAP_AFTER_LEFT_VERTICAL : cfg.DOCK_GAP_AFTER_LEFT;
-    const gapStart = hasStartItems ? (isDynamicPanel ? 16 : fullGapStart) : 0;
-    const gapEnd = isDynamicPanel ? 16 : (isVertical ? cfg.DOCK_GAP_BEFORE_RIGHT_VERTICAL : cfg.DOCK_GAP_BEFORE_RIGHT);
-
-    const monitor = dockUI.monitorManager.getCurrentMonitor().monitor;
-    if (isDynamicPanel) {
-        if (!monitor) return Infinity;
-        const availableMonitorSpan = (isVertical ? monitor.height : monitor.width) - 24;
-        const rawPct = Settings.dynamicPanelLength;
-        const maxAllowedSpan = rawPct > 0
-            ? Math.round(availableMonitorSpan * (Math.max(20, Math.min(100, rawPct)) / 100.0))
-            : availableMonitorSpan;
-
-        let deskSpan = 0;
-        if (Settings.showDesktopButton) {
-            const minCornerWidth = Math.max(12, Math.ceil((Settings.borderRadius || 18) * 0.55));
-            const rawWidth = Settings.desktopBtnWidth;
-            deskSpan = Math.max(minCornerWidth, (rawWidth !== undefined && rawWidth !== null && rawWidth > 0) ? rawWidth : 12) + 8;
-        }
-
-        let leftSpan = hasStartItems ? Math.max(isVertical ? 20 : 30, Math.round(_naturalSpan(leftBox, isVertical) || 0)) : 0;
-        let rightSpan = 30;
-        if (isActorAlive(rightBox)) {
-            const visibleChildren = rightBox.get_children().filter(c => {
-                if (!isActorAlive(c) || !c.visible || c.opacity === 0) return false;
-                if (c.name === 'DhruvaStolenExtensionsBox') {
-                    const subChildren = (c.get_children && c.get_children()) ? c.get_children().filter(sc => isActorAlive(sc) && sc.visible && sc.opacity > 0) : [];
-                    return subChildren.length > 0;
-                }
-                return true;
-            });
-            let itemsSpan = 0;
-            for (let i = 0; i < visibleChildren.length; i++) {
-                itemsSpan += Math.round(_naturalSpan(visibleChildren[i], isVertical) || 0);
-            }
-            const spacingSum = Math.max(0, (visibleChildren.length - 1) * 8);
-            rightSpan = Math.max(itemsSpan + spacingSum, 30);
-        }
-
-        const outerPad = hasStartItems ? 20 : 10;
-        return Math.max(0, maxAllowedSpan - leftSpan - gapStart - rightSpan - gapEnd - deskSpan - outerPad);
-    }
-
-    const bg = dockUI.bgActor;
-    const leftStart = hasStartItems ? (isVertical ? leftBox.y : leftBox.x) : (isVertical ? bg.y : bg.x);
-    const leftSize = hasStartItems ? (isVertical ? leftBox.height : leftBox.width) : DOCK_BOX_EDGE_PADDING;
-    const rightStart = isVertical ? rightBox.y : rightBox.x;
-
-    if (leftSize > 0 && rightStart > 0) {
-        return rightStart - gapEnd - (leftStart + leftSize + gapStart);
-    }
-
-    if (!monitor) return Infinity;
-
-    const screenSpan = isVertical ? monitor.height : monitor.width;
-    const leftSpan = hasStartItems ? _naturalSpan(leftBox, isVertical) : 0;
-    return screenSpan - leftSpan - gapStart - _naturalSpan(rightBox, isVertical) - gapEnd;
-}
-
-function _trimSeparators(items) {
-    const cleaned = [];
-    for (const item of items) {
-        if (item.type === 'separator' && (cleaned.length === 0 || cleaned[cleaned.length - 1].type === 'separator')) continue;
-        cleaned.push(item);
-    }
-    while (cleaned.length > 0 && cleaned[cleaned.length - 1].type === 'separator') cleaned.pop();
-    return cleaned;
-}
-
-function _insertOverflowSlot(items) {
-    const slot = { key: OVERFLOW_BUTTON_KEY, type: 'overflow', entity: null };
-    const index = items.findIndex(item => item.key === 'dhruva-sep-end' || item.type === 'module');
-    if (index >= 0) items.splice(index, 0, slot);
-    else items.push(slot);
-    return items;
-}
-
-function _keepFocusedOnPanel(normalItems, overflowItems) {
-    const focusedIndex = overflowItems.findIndex(item => item.isFocused);
-    if (focusedIndex < 0) return;
-
-    let lastAppIndex = -1;
-    normalItems.forEach((item, index) => {
-        if (item.type === 'app') lastAppIndex = index;
-    });
-    if (lastAppIndex < 0) return;
-
-    const [focused] = overflowItems.splice(focusedIndex, 1);
-    overflowItems.unshift(normalItems[lastAppIndex]);
-    normalItems[lastAppIndex] = focused;
-}
-
-function _partitionForOverflow(dockUI, desiredState) {
-    if (!Settings.hybridPanelMode || !dockUI.panelIntegrator) {
-        return { normalItems: desiredState, overflowItems: [] };
-    }
-
-    const isVertical = _isVerticalDock(dockUI);
-    const spacing = Settings.iconSpacing;
-    const appSlot = _measureAppSlot(dockUI);
-    const hysteresis = dockUI._overflowKeys ? appSlot / 2 : 0;
-    const capacity = _measureFreeCorridor(dockUI, isVertical) - DOCK_BOX_EDGE_PADDING - hysteresis;
-
-    const spanOf = item => {
-        const span = _itemSpan(dockUI, item, appSlot);
-        return span > 0 ? span + spacing : 0;
-    };
-
-    let totalSpan = 0;
-    for (const item of desiredState) totalSpan += spanOf(item);
-    if (totalSpan <= capacity) {
-        return { normalItems: desiredState, overflowItems: [] };
-    }
-
-    let reservedSpan = appSlot + spacing;
-    for (const item of desiredState) {
-        if (item.type === 'separator' || OVERFLOW_KEEP_TYPES.includes(item.type)) reservedSpan += spanOf(item);
-    }
-
-    let appBudget = capacity - reservedSpan;
-    const normalItems = [];
-    const overflowItems = [];
-
-    for (const item of desiredState) {
-        if (item.type === 'separator' || OVERFLOW_KEEP_TYPES.includes(item.type)) {
-            normalItems.push(item);
-            continue;
-        }
-        const span = spanOf(item);
-        if (span <= appBudget) {
-            appBudget -= span;
-            normalItems.push(item);
-        } else {
-            appBudget = -1;
-            overflowItems.push(item);
-        }
-    }
-
-    _keepFocusedOnPanel(normalItems, overflowItems);
-    return { normalItems: _insertOverflowSlot(_trimSeparators(normalItems)), overflowItems };
-}
-
 function _keysOf(items) {
     return items.map(item => item.key).join('|');
-}
-
-function _syncOverflowMenu(dockUI, overflowItems) {
-    let menu = dockUI.overflowMenu;
-
-    if (overflowItems.length === 0) {
-        if (menu) {
-            menu.destroy();
-            dockUI.overflowMenu = null;
-        }
-        dockUI._overflowKeys = '';
-        return;
-    }
-
-    if (menu && (menu.isStale() || !menu.button || !isActorAlive(menu.button))) {
-        menu.destroy();
-        menu = null;
-        dockUI.overflowMenu = null;
-    }
-    if (!menu) {
-        menu = new DockOverflowMenu(dockUI);
-        dockUI.overflowMenu = menu;
-    }
-
-    menu.setItems(overflowItems);
-    dockUI._overflowKeys = menu.keys;
 }
 
 export function syncRunningStates(dockUI, force = false) {
@@ -635,14 +377,7 @@ export function syncRunningStates(dockUI, force = false) {
 }
 
 export function isDockLayoutUnchanged(dockUI) {
-    const { normalItems, overflowItems } = _partitionForOverflow(dockUI, _computeDesiredState(dockUI));
-    return _keysOf(normalItems) === dockUI._currentOrder.join('|') &&
-        _keysOf(overflowItems) === dockUI._overflowKeys;
-}
-
-export function syncOverflowWithPanel(dockUI) {
-    if (!Settings.hybridPanelMode || !isActorAlive(dockUI.actor) || dockUI._isRendering) return;
-    if (!isDockLayoutUnchanged(dockUI)) dockUI.queueRender('incremental', true);
+    return _keysOf(_computeDesiredState(dockUI)) === dockUI._currentOrder.join("|");
 }
 
 function _captureMagnifierVisuals(dockUI) {
@@ -665,7 +400,6 @@ function _captureMagnifierVisuals(dockUI) {
 
     dockUI.boxActor.get_children().forEach(remember);
     if (dockUI.gridBtn) remember(dockUI.gridBtn);
-    if (dockUI.extractedClock) remember(dockUI.extractedClock);
     return visuals;
 }
 
@@ -746,32 +480,19 @@ function _buildItemActor(dockUI, item, iconSize, isVerticalDock, modsContext) {
         }
         case 'minimized':
             return buildMinimizedWindowButton(dockUI, item.entity);
-        case 'overflow':
-            return dockUI.overflowMenu.button;
         case 'separator':
             return createSeparator(dockUI, iconSize, isVerticalDock, item.sepKind, item.key);
         case 'grid':
             return modsContext.gridBtn;
-        case 'clock':
-            return modsContext.clockModule;
-        case 'desktop':
-            return modsContext.desktopModule;
         case 'module':
             return _resolveModuleActor(item, modsContext.sysModulesMap);
-        case 'music-pill':
-            if (!dockUI.musicPill) {
-                dockUI.musicPill = new MusicPill(dockUI, dockUI.settings);
-            }
-            dockUI.musicPill._isStatic = true;
-            dockUI.musicPill._isMusicPill = true;
-            return dockUI.musicPill;
         default:
             return null;
     }
 }
 
 function _renderDockFull(dockUI, transition) {
-    const { normalItems, overflowItems } = _partitionForOverflow(dockUI, _computeDesiredState(dockUI));
+    const normalItems = _computeDesiredState(dockUI);
     if (transition) releaseRemovedItems(dockUI, transition, new Set(normalItems.map(item => item.key)));
     dockUI._draggedOutKey = null;
 
@@ -783,7 +504,7 @@ function _renderDockFull(dockUI, transition) {
             const c = children[i];
             if (isActorAlive(c)) {
                 dockUI.boxActor.remove_child(c);
-                if (c !== dockUI.musicPill && !c._isExternal && !c._isOverflowBtn) {
+                if (!c._isExternal) {
                     markActorDisposed(c);
                     c.destroy();
                 }
@@ -792,8 +513,6 @@ function _renderDockFull(dockUI, transition) {
     }
 
     _destroyDetachedButton(dockUI, 'gridBtn');
-    _destroyDetachedButton(dockUI, 'extractedClock');
-    _destroyDetachedButton(dockUI, 'extractedDesktop');
 
     dockUI._actorRegistry.clear();
     dockUI._currentOrder = [];
@@ -802,9 +521,7 @@ function _renderDockFull(dockUI, transition) {
     const isVerticalDock = _isVerticalDock(dockUI);
 
     const mods = buildModules(dockUI, iconSize);
-    const clockModule = mods.clockModule || null;
     const gridBtn = mods.gridModule || null;
-    const desktopModule = mods.desktopModule || null;
 
     const sysModulesMap = new Map();
     if (Array.isArray(mods.systemModules)) {
@@ -820,34 +537,9 @@ function _renderDockFull(dockUI, transition) {
     if (gridBtn) {
         gridBtn._entityId = 'dhruva-grid-button';
     }
-    if (clockModule) clockModule._entityId = 'dhruva-clock';
-    if (desktopModule) {
-        desktopModule._entityId = 'dhruva-desktop-module';
-        desktopModule._isDesktopBtn = true;
-    }
     dockUI.gridBtn = gridBtn;
 
-    const isPanelOrFull = isPanelOrFullWidth();
-    if (isPanelOrFull && Settings.showDesktopButton && desktopModule) {
-        dockUI.extractedDesktop = desktopModule;
-        const currentParent = desktopModule.get_parent();
-        if (currentParent && currentParent !== dockUI.actor) {
-            currentParent.remove_child(desktopModule);
-        }
-        if (desktopModule.get_parent() !== dockUI.actor) {
-            dockUI.actor.add_child(desktopModule);
-        }
-        dockUI.actor.set_child_above_sibling(desktopModule, null);
-        desktopModule.show();
-        desktopModule.opacity = 255;
-    } else if (desktopModule && (!Settings.showDesktopButton || isPanelOrFull) && isActorAlive(desktopModule)) {
-        markActorDisposed(desktopModule);
-        desktopModule.destroy();
-    }
-
-    _syncOverflowMenu(dockUI, overflowItems);
-
-    const modsContext = { clockModule, gridBtn, desktopModule, sysModulesMap };
+    const modsContext = { gridBtn, sysModulesMap };
 
     for (let i = 0; i < normalItems.length; i++) {
         const item = normalItems[i];
@@ -884,7 +576,6 @@ function _renderDockFull(dockUI, transition) {
     }
 
     dockUI._currentOrder = normalItems.map(i => i.key);
-    _cacheItemSpans(dockUI);
 
     if (dockUI.actor) {
         dockUI.actor._structureChanged = true;

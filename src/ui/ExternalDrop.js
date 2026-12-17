@@ -24,7 +24,6 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 
 import { isActorAlive } from '../core/Utils.js';
 import { Settings } from '../core/SettingsManager.js';
-import { isPanelOrFullWidth } from '../core/LayoutMode.js';
 import { resetMagnification } from './magnifier/MagnifierReset.js';
 import { getDockButtons, getFixedSlots } from './magnifier/MagnifierMath.js';
 import { startDragLoop, stopDragLoop } from './magnifier/MagnifierDragLoop.js';
@@ -44,9 +43,7 @@ export function isSlotButton(btn) {
     const styleClass = btn.style_class || '';
     return !btn._isStatic &&
         !btn._isGridBtn &&
-        !btn._isMusicPill &&
-        !styleClass.includes('dock-separator') &&
-        !styleClass.includes('clock-module');
+        !styleClass.includes('dock-separator');
 }
 
 function buttonKey(btn) {
@@ -289,7 +286,7 @@ class ExternalDrop {
         });
 
         const bg = this._dockUI.bgActor;
-        if (isPanelOrFullWidth() || !isActorAlive(bg) || this._bgSpread === half) return;
+        if (!isActorAlive(bg) || this._bgSpread === half) return;
         this._bgSpread = half;
 
         const blur = this._dockUI.dockBlur;

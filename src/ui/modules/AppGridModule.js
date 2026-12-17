@@ -26,7 +26,6 @@ import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.j
 
 import { applyIconFilter } from '../DragDrop.js';
 import { Settings } from '../../core/SettingsManager.js';
-import { isStartMenuEnabled } from '../../core/LayoutMode.js';
 import { getOverviewStateAdjustment, resetOverviewSearch } from '../../core/Compat.js';
 import AppContextMenu from '../context-menu/AppContextMenu.js';
 import { animateIconClick } from '../effects/IconClickEffect.js';
@@ -202,11 +201,6 @@ export function buildAppGridModule(dockUI, iconSize, actualMaxZoom) {
         if (buttonNum === 1) {
             animateIconClick(gridIconBin, Settings.clickEffect);
 
-            if (isStartMenuEnabled()) {
-                dockUI.toggleStartMenu();
-                if (dockUI.actor) dockUI.actor._suppressZoom = true;
-                return;
-            }
 
             const stateAdjustment = getOverviewStateAdjustment();
 

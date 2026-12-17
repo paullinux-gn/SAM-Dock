@@ -53,11 +53,11 @@ export default class DockOverviewController {
     }
 
     hidesGnomeDash() {
-        return !Settings.independentDock || Settings.hybridPanelMode;
+        return !Settings.independentDock;
     }
 
     _showsInOverview() {
-        return Settings.independentDock && Settings.showIndependentInOverview && !Settings.hybridPanelMode;
+        return Settings.independentDock && Settings.showIndependentInOverview;
     }
 
     syncDashVisibility() {

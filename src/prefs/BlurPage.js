@@ -31,7 +31,7 @@ import { gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensio
 import { onSettingChanged } from './SettingsSignals.js';
 import { userDataDir } from '../core/DataPaths.js';
 import {
-    fmt, addGroup, addGroupReset, showWhen, bindChoice, addChoiceCards, addSliderRow, addColorRow,
+    fmt, addGroup, addGroupReset, addComboRow, showWhen, bindChoice, addChoiceCards, addSliderRow, addColorRow,
     parseColor, roundedRect, paintBackdrop, MOCK_ICON_COLORS,
 } from './PrefsWidgets.js';
 
@@ -166,12 +166,11 @@ class BlurPreview {
             paintBackdrop(cr, w, h);
         }
 
-        const isPanel = s.get_boolean('hybrid-panel-mode');
-        const dockH = isPanel ? 50 : 58;
-        const dockW = isPanel ? w : Math.min(w - 48, 460);
+        const dockH = 58;
+        const dockW = Math.min(w - 48, 460);
         const dockX = (w - dockW) / 2;
-        const dockY = isPanel ? h - dockH : h - dockH - 22;
-        const dockR = isPanel ? 0 : 18;
+        const dockY = h - dockH - 22;
+        const dockR = 18;
 
         cr.save();
         roundedRect(cr, dockX, dockY, dockW, dockH, dockR);
@@ -195,7 +194,7 @@ class BlurPreview {
         cr.restore();
 
         this._drawIcons(cr, dockX, dockY, dockW, dockH);
-        if (!isPanel) this._drawEdge(cr, dockX, dockY, dockW, dockH, dockR, isEnabled);
+        this._drawEdge(cr, dockX, dockY, dockW, dockH, dockR, isEnabled);
         this._drawBadge(cr, isEnabled);
     }
 
@@ -279,13 +278,30 @@ export function buildBlurPage(window, settings) {
     const ifaceSettings = new Gio.Settings({ schema: 'org.gnome.desktop.interface' });
     const preview = new BlurPreview(settings, bgSettings, ifaceSettings);
 
-    const heroGroup = addGroup(page, _('Blur Material'), _('Frosted glass behind the dock, menus and panels'));
+    const heroGroup = addGroup(page, _('Blur Material'), _('Frosted glass behind the dock and menus'));
     const enableSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER });
     settings.bind('blur-enabled', enableSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
     heroGroup.set_header_suffix(enableSwitch);
     heroGroup.add(preview.widget);
 
     const isBlurOn = () => settings.get_boolean('blur-enabled');
+
+    const background = addGroup(page, _('Dock background'));
+    showWhen(background, settings, ['blur-enabled'], () => !isBlurOn());
+    addComboRow(background, settings, 'dock-theme', _('Style'), '', [
+        { name: _('Light'), value: 'ash' },
+        { name: _('Dark'), value: 'carbon' },
+        { name: _('Custom'), value: 'default' },
+    ]);
+    showWhen(addColorRow(background, settings, 'background-color', _('Color')), settings,
+        ['dock-theme'], () => settings.get_string('dock-theme') === 'default');
+    addSliderRow(background, settings, 'background-opacity', _('Opacity'), '',
+        { lower: 0, upper: 100, step: 1 }, fmt.percent);
+    addSliderRow(background, settings, 'stroke-width', _('Border width'), '',
+        { lower: 0, upper: 6, step: 1 }, fmt.px);
+    addColorRow(background, settings, 'stroke-color', _('Border color'));
+    addSliderRow(background, settings, 'stroke-opacity', _('Border opacity'), '',
+        { lower: 0, upper: 100, step: 1 }, fmt.percent);
 
     const modeGroup = addGroup(page, _('Mode'));
     addChoiceCards(modeGroup, settings, 'blur-mode', [
@@ -483,15 +499,14 @@ export function buildBlurPage(window, settings) {
         { lower: 0, upper: 1, step: 0.05 }, fmt.fraction);
     addSliderRow(lightGroup, settings, 'blur-highlight-angle', _('Light Direction'), _('Where the light falls from'),
         { lower: 0, upper: 360, step: 5 }, fmt.deg);
-    showWhen(lightGroup, settings, ['blur-enabled', 'hybrid-panel-mode'],
-        () => isBlurOn() && !settings.get_boolean('hybrid-panel-mode'));
+    showWhen(lightGroup, settings, ["blur-enabled"], isBlurOn);
 
     for (const key of ['blur-mode', 'blur-static-source', 'blur-static-preset', 'blur-custom-photo'])
         onSettingChanged(settings, key, () => preview.sourceChanged());
     for (const key of ['picture-uri', 'picture-uri-dark'])
         onSettingChanged(bgSettings, key, () => preview.sourceChanged());
     onSettingChanged(ifaceSettings, 'color-scheme', () => preview.sourceChanged());
-    for (const key of ['blur-enabled', 'hybrid-panel-mode', ...MATERIAL_KEYS, ...LIGHT_KEYS])
+    for (const key of ['blur-enabled', ...MATERIAL_KEYS, ...LIGHT_KEYS])
         onSettingChanged(settings, key, () => preview.redraw());
 
     window.add(page);

@@ -34,16 +34,6 @@ export function isContextMenuOpen() {
     return false;
 }
 
-export function isStartMenuOpen() {
-    const children = Main.layoutManager.uiGroup.get_children();
-    for (let i = 0; i < children.length; i++) {
-        const child = children[i];
-        if (child.style_class && child.style_class.includes('dhruva-start-overlay') && child.visible) {
-            return true;
-        }
-    }
-    return false;
-}
 
 export function setMagnifierPauseState(dockActor, reason, isPaused) {
     if (!dockActor) return;

@@ -24,8 +24,8 @@ import { Settings } from '../../core/SettingsManager.js';
 import { TimeoutTracker } from '../../core/TimeoutTracker.js';
 import { queueMagnifierMotion, cancelMagnifierMotion } from './MagnifierFrameEngine.js';
 import { isActorAlive, getBoxVertical } from '../../core/Utils.js';
-import { isContextMenuOpen, isStartMenuOpen } from './MagnifierState.js';
-import { getDockButtons, isPointerWithinDockBounds, isPointerInIconCorridor, isPointerOnPanelItems, syncPanelSidesToBackground } from './MagnifierMath.js';
+import { isContextMenuOpen } from './MagnifierState.js';
+import { getDockButtons, isPointerWithinDockBounds } from './MagnifierMath.js';
 import { resetMagnification, teardownMagnification } from './MagnifierReset.js';
 import { clearTooltipDelay, hideTooltip, isInsideTooltip, isPointerInDockTooltipBridge } from './MagnifierTooltip.js';
 
@@ -149,7 +149,6 @@ export function setupMagnification(dockActor, settings, dockPositionGetter) {
     }
 
     if (isActorAlive(dockActor.bgActor)) {
-        dockActor.bgActor.connectObject('notify::allocation', () => syncPanelSidesToBackground(dockActor), dockActor);
         if (dockPos === 'BOTTOM') dockActor.bgActor.set_pivot_point(0.5, 1.0);
         else if (dockPos === 'TOP') dockActor.bgActor.set_pivot_point(0.5, 0.0);
         else if (dockPos === 'LEFT') dockActor.bgActor.set_pivot_point(0.0, 0.5);
@@ -210,21 +209,12 @@ export function setupMagnification(dockActor, settings, dockPositionGetter) {
             }
             dockActor._tooltipBridgeActive = false;
 
-            if (isContextMenuOpen() || isStartMenuOpen()) {
+            if (isContextMenuOpen()) {
                 clearTooltipDelay(dockActor);
                 if (dockActor._magTooltip) {
                     dockActor._magTooltip.remove_all_transitions();
                     dockActor._magTooltip.opacity = 0;
                     dockActor._magTooltip.hide();
-                }
-                return Clutter.EVENT_PROPAGATE;
-            }
-
-            if (!isPointerInIconCorridor(dockActor, ex, ey, isVertical)) {
-                hideTooltip(dockActor);
-                if (!dockActor._isMagnifierResetDone) {
-                    dockActor._isMagnifierResetDone = true;
-                    resetMagnification(dockActor, 180, false);
                 }
                 return Clutter.EVENT_PROPAGATE;
             }
@@ -261,7 +251,7 @@ export function setupMagnification(dockActor, settings, dockPositionGetter) {
         dockActor._pressStartedOnDock = false;
 
         if (!pressStartedOnDock) return Clutter.EVENT_PROPAGATE;
-        if (dockActor._isDragging || isStartMenuOpen() || isContextMenuOpen()) return Clutter.EVENT_PROPAGATE;
+        if (dockActor._isDragging || isContextMenuOpen()) return Clutter.EVENT_PROPAGATE;
         if (!Settings.hoverZoom) return Clutter.EVENT_PROPAGATE;
 
         const releaseCoords = event.get_coords();
@@ -270,7 +260,7 @@ export function setupMagnification(dockActor, settings, dockPositionGetter) {
         const buttonNum = event.get_button();
         const isVertical = getBoxVertical(dockActor.boxActor);
 
-        if (!isPointerWithinDockBounds(dockActor, ex, ey, isVertical, settings) || isPointerOnPanelItems(dockActor, ex, ey)) {
+        if (!isPointerWithinDockBounds(dockActor, ex, ey, isVertical, settings)) {
             return Clutter.EVENT_PROPAGATE;
         }
 
@@ -318,18 +308,6 @@ export function setupMagnification(dockActor, settings, dockPositionGetter) {
                 resetMagnification(dockActor, 320, true);
             }
 
-            if (dockActor._postClickTimerId && dockActor._magTimers) {
-                dockActor._magTimers.remove(dockActor._postClickTimerId);
-            }
-
-            const postClick = () => {
-                dockActor._postClickTimerId = null;
-                if (isStartMenuOpen()) resetMagnification(dockActor, 150, true);
-                return GLib.SOURCE_REMOVE;
-            };
-
-            if (!dockActor._magTimers) dockActor._magTimers = new TimeoutTracker();
-            dockActor._postClickTimerId = dockActor._magTimers.addTimeout(GLib.PRIORITY_DEFAULT, 150, postClick);
             return true;
         };
 
