@@ -18,7 +18,6 @@
 
 
 import St from 'gi://St';
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Clutter from 'gi://Clutter';
@@ -42,15 +41,6 @@ const TRANSFORM_SIGNALS = [
     'notify::scale-x', 'notify::scale-y',
     'notify::translation-x', 'notify::translation-y',
 ];
-
-function getIconsDir() {
-    return Gio.File.new_for_uri(import.meta.url)
-        .get_parent()
-        .get_parent()
-        .get_parent()
-        .get_parent()
-        .get_child('icons');
-}
 
 function fitCanvas(current, needed) {
     if (current >= needed && current - needed <= CANVAS_SHRINK_SLACK) return current;
@@ -86,7 +76,6 @@ export class BlurPanel {
         this.customInsets = customInsets;
         this.isPopup = isPopup;
 
-        this._hasContent = false;
         this._lastKey = '';
         this._pad = PAD_SLACK;
         this._arrow = null;
@@ -128,13 +117,13 @@ export class BlurPanel {
 
     _syncCloneSources() {
         if (!this.blurActor) return;
-        const isLive = this.blurActor.visible && !this._isStaticMode() && global.window_group.visible;
-        this._bgClone.source = isLive ? getBackgroundGroup() : null;
-        this._winClone.source = isLive ? global.window_group : null;
-    }
-
-    _isStaticMode() {
-        return Settings.blurMode === 'static';
+        // GNOME repaints this layer when the wallpaper changes. Static blur
+        // samples it at the dock's position without ever cloning windows.
+        const visible = this.blurActor.visible;
+        const dynamic = Settings.blurMode !== 'static';
+        this._bgClone.source = visible ? getBackgroundGroup() : null;
+        this._winClone.source = visible && dynamic && global.window_group.visible
+            ? global.window_group : null;
     }
 
     _isLocked() {
@@ -242,10 +231,6 @@ export class BlurPanel {
         if (!this.blurActor) return;
         this.blurActor.hide();
         this._lastKey = '';
-        if (this._isStaticMode()) {
-            this.blurActor.set_content(null);
-            this._hasContent = false;
-        }
     }
 
     setCornerRadius(radius) {
@@ -301,12 +286,8 @@ export class BlurPanel {
             return;
         }
 
-        const isStatic = this._isStaticMode();
-        this._bgClone.visible = !isStatic;
-        this._winClone.visible = !isStatic;
+        this._winClone.visible = Settings.blurMode !== 'static';
         this._syncCloneSources();
-        this.blurActor.set_content(null);
-        this._hasContent = !isStatic;
 
         const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         this._pad = Math.ceil(Settings.blurIntensity * scaleFactor * KERNEL_REACH) + PAD_SLACK;
@@ -395,10 +376,6 @@ export class BlurPanel {
         this._updateGeometry();
         if (!this._lastKey) return;
 
-        if (this._isStaticMode() && !this._hasContent) {
-            this._loadStaticPreset(this.blurActor.width, this.blurActor.height);
-            return;
-        }
         this._queueShow();
     }
 
@@ -412,73 +389,10 @@ export class BlurPanel {
     }
 
     queueCapture(force = false) {
-        if (force && this._isStaticMode()) this._hasContent = false;
         this.syncGeometry();
-    }
-
-    _loadStaticPreset(w, h) {
-        if (!this.settings) return;
-        const sourceMode = this.settings.get_string('blur-static-source') || 'preset';
-        let file = null;
-
-        if (sourceMode === 'custom') {
-            const customPath = this.settings.get_string('blur-custom-photo');
-            if (customPath && customPath.trim() !== '') {
-                const customFile = Gio.File.new_for_path(customPath.trim());
-                if (customFile.query_exists(null)) {
-                    file = customFile;
-                }
-            }
-        }
-
-        if (!file) {
-            const presetName = this.settings.get_string('blur-static-preset') || 'abstract-dark';
-
-            const iconsDir = getIconsDir();
-            const candidate1 = iconsDir.get_child(`blur-preset-${presetName}.svg`);
-            const candidate2 = iconsDir.get_child(`glass-preset-${presetName}.svg`);
-
-            if (candidate1.query_exists(null)) {
-                file = candidate1;
-            } else if (candidate2.query_exists(null)) {
-                file = candidate2;
-            }
-        }
-
-        if (!file) return;
-
-        const scaleFactor = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const targetW = Math.max(800, Math.round((w || 800) * scaleFactor));
-        const targetH = Math.max(200, Math.round((h || 80) * scaleFactor));
-
-        const textureCache = St.TextureCache.get_default();
-        const loaderActor = textureCache.load_file_async(file, targetW, targetH, scaleFactor, 1.0);
-
-        if (!loaderActor) return;
-
-        const applyContent = () => {
-            const content = loaderActor.get_content();
-            if (content && this.blurActor) {
-                this.blurActor.set_content(content);
-                this._hasContent = true;
-                this._queueShow();
-            }
-        };
-
-        if (this._loaderActor) {
-            this._loaderActor.disconnectObject(this);
-            this._loaderActor = null;
-        }
-
-        if (loaderActor.get_content()) {
-            applyContent();
-        } else {
-            this._loaderActor = loaderActor;
-            loaderActor.connectObject('notify::content', () => {
-                this._loaderActor = null;
-                applyContent();
-                loaderActor.disconnectObject(this);
-            }, this);
+        if (force && this.blurActor?.visible) {
+            this._syncCloneSources();
+            this.blurActor.queue_redraw();
         }
     }
 
@@ -487,10 +401,6 @@ export class BlurPanel {
             Main.sessionMode.disconnectObject(this);
             global.window_group.disconnectObject(this);
             if (Main.screenShield) Main.screenShield.disconnectObject(this);
-            if (this._loaderActor) {
-                this._loaderActor.disconnectObject(this);
-                this._loaderActor = null;
-            }
             if (this._initialSyncId) {
                 this._timeouts.remove(this._initialSyncId);
                 this._initialSyncId = 0;

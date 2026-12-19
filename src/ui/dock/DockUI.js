@@ -64,9 +64,6 @@ const CURSOR_BURST_DELAYS = [50, 150, 300, 600, 1000, 1500, 2000];
 const BLUR_SETTING_KEYS = [
     'blur-enabled',
     'blur-mode',
-    'blur-static-source',
-    'blur-static-preset',
-    'blur-custom-photo',
     'blur-intensity',
     'blur-vibrancy',
     'blur-brightness',
@@ -592,8 +589,7 @@ export default class DockUI {
         const onWallpaperChange = () => {
             if (Settings.dockTheme === 'chameleon') refreshChameleonColor(this);
             if (this.dockBlur) {
-                this.dockBlur._hasContent = false;
-                this.dockBlur.queueCapture();
+                this.dockBlur.queueCapture(true);
             }
         };
         this._bgSettings.connectObject('changed::picture-uri', onWallpaperChange, this);

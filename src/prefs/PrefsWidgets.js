@@ -21,6 +21,9 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
+import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
+import Gsk from 'gi://Gsk';
 import cairo from 'gi://cairo';
 
 import { makeGroupResetBtn } from './ResetButtons.js';
@@ -68,20 +71,85 @@ export function addSwitchRow(parent, settings, key, title, subtitle = '') {
     return appendRow(parent, row);
 }
 
-let _sliderCssProvider = null;
-function ensureSliderLabelCss() {
-    if (_sliderCssProvider) return;
-    _sliderCssProvider = new Gtk.CssProvider();
-    _sliderCssProvider.load_from_string(`
+let _prefsCssProvider = null;
+export function ensurePreferencesCss() {
+    if (_prefsCssProvider) return;
+    _prefsCssProvider = new Gtk.CssProvider();
+    _prefsCssProvider.load_from_string(`
+        .sam-dock-prefs.sam-light button.sam-position:not(:checked),
+        .sam-dock-prefs.sam-light toggle-group,
+        .sam-dock-prefs.sam-light .linked button.toggle:not(:checked) {
+            background-color: color-mix(in srgb, var(--accent-bg-color) 9%, var(--window-bg-color));
+        }
+
+        .sam-dock-prefs.sam-light button.sam-position:not(:checked):hover,
+        .sam-dock-prefs.sam-light toggle-group toggle:not(:checked):hover,
+        .sam-dock-prefs.sam-light .linked button.toggle:not(:checked):hover {
+            background-color: color-mix(in srgb, var(--accent-bg-color) 15%, var(--window-bg-color));
+        }
+
+        .sam-dock-prefs button.sam-position:checked,
+        .sam-dock-prefs toggle-group toggle:checked,
+        .sam-dock-prefs .linked button.toggle:checked {
+            background-color: color-mix(in srgb, var(--accent-bg-color) 24%, var(--window-bg-color));
+        }
+
+        .sam-dock-prefs toggle-group toggle:checked,
+        .sam-dock-prefs .linked button.toggle:checked {
+            --sam-shadow: color-mix(in srgb, var(--accent-bg-color) 72%, black);
+            box-shadow: 0 1px 2px color-mix(in srgb, var(--sam-shadow) 26%, transparent),
+                        0 2px 6px color-mix(in srgb, var(--sam-shadow) 20%, transparent);
+        }
+
+        .sam-dock-prefs button.sam-position:checked:hover,
+        .sam-dock-prefs toggle-group toggle:checked:hover,
+        .sam-dock-prefs .linked button.toggle:checked:hover {
+            background-color: color-mix(in srgb, var(--accent-bg-color) 32%, var(--window-bg-color));
+        }
+
+        scale.sett-segmented-scale.horizontal > trough,
+        scale.sett-segmented-scale.horizontal:hover > trough,
+        scale.sett-segmented-scale.horizontal:active > trough {
+          min-height: 14px;
+          background: none;
+          box-shadow: none;
+        }
+
+        scale.sett-segmented-scale.horizontal > trough > slider {
+          min-width: 13px;
+          min-height: 30px;
+          margin: -8px -3px;
+          border-radius: 99px;
+          transform: none;
+        }
+
+        scale.sett-segmented-scale.horizontal {
+          --sett-volume-handle-accent: color-mix(in srgb, var(--accent-bg-color) 70%, black);
+        }
+
+        scale.sett-segmented-scale.dark.horizontal > trough > slider {
+          background: #202126;
+          box-shadow: inset 0 0 0 1px alpha(white, 0.26), 0 1px 3px alpha(black, 0.5);
+        }
+
+        scale.sett-segmented-scale.horizontal:hover > trough > slider {
+          outline: 1px solid var(--sett-volume-handle-accent);
+          outline-offset: 3px;
+        }
+
+        scale.sett-segmented-scale.horizontal:active > trough > slider,
+        scale.sett-segmented-scale.horizontal > trough > slider:active {
+          background-color: var(--sett-volume-handle-accent);
+        }
+
         .dhruva-slider-value {
-            color: #ffffff;
             font-weight: 600;
             font-variant-numeric: tabular-nums;
         }
     `);
     Gtk.StyleContext.add_provider_for_display(
         Gdk.Display.get_default(),
-        _sliderCssProvider,
+        _prefsCssProvider,
         Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
     );
 }
@@ -98,7 +166,7 @@ const GNOME_ACCENT_HEX = {
     slate: '#6f8396',
 };
 
-function getSystemAccentRGBA() {
+export function getSystemAccentRGBA() {
     const styleMgr = Adw.StyleManager.get_default();
     if (styleMgr && styleMgr.get_accent_color_rgba) {
         return styleMgr.get_accent_color_rgba();
@@ -109,9 +177,73 @@ function getSystemAccentRGBA() {
     return parseColor(GNOME_ACCENT_HEX[name] || '#3584e4');
 }
 
-export function addSliderRow(parent, settings, key, title, subtitle, range, format) {
-    ensureSliderLabelCss();
+export function redrawOnAccentChange(area) {
+    const styleMgr = Adw.StyleManager.get_default();
+    if (styleMgr && styleMgr.get_accent_color_rgba) {
+        const sigId = styleMgr.connect('notify::accent-color-rgba', () => area.queue_draw());
+        area.connect('destroy', () => styleMgr.disconnect(sigId));
+    }
+}
 
+// GJS port of Sett's panels/common/cc-segmented-scale.c (GPL-3.0-or-later).
+// GTK renders the handle, focus ring and input behavior over the segmented track.
+const SegmentedScale = GObject.registerClass(
+    class SamDockSegmentedScale extends Gtk.Scale {
+        vfunc_snapshot(snapshot) {
+            const track = this.get_range_rect();
+            if (track.width > 0 && track.height > 0)
+                this._drawSegments(snapshot, track);
+            super.vfunc_snapshot(snapshot);
+        }
+
+        _drawSegments(snapshot, track) {
+            const adj = this.get_adjustment();
+            const span = adj.upper - adj.page_size - adj.lower;
+            if (span <= 0) return;
+            const fraction = Math.max(0, Math.min(1, (adj.value - adj.lower) / span));
+            // Sett's discrete mode for short ranges, its volume scale for fine ranges.
+            const steps = Math.round(span / adj.step_increment);
+            const stepped = steps > 0 && steps < 20;
+            const count = stepped ? steps + 1 : 20;
+            const gap = 2;
+            const width = (track.width - (count - 1) * gap) / count;
+            if (width <= 0) return;
+
+            const rtl = this.get_flippable() && this.get_direction() === Gtk.TextDirection.RTL;
+            const reversed = this.get_inverted() !== rtl;
+            const accent = getSystemAccentRGBA();
+            const dark = this.has_css_class('dark');
+            const empty = dark ? this.get_style_context().get_color() : accent.copy();
+            empty.alpha = Adw.StyleManager.get_default().high_contrast ? 0.32 : 0.16;
+            const rect = new Graphene.Rect();
+            const clip = new Gsk.RoundedRect();
+            const color = new Gdk.RGBA({ alpha: 1 });
+            for (let i = 0; i < count; i++) {
+                const offset = i * (width + gap);
+                const x = track.x + (reversed ? track.width - offset - width : offset);
+                const fill = stepped
+                    ? (i <= Math.round(fraction * steps) ? width : 0)
+                    : Math.min(width, track.width * fraction - offset);
+                rect.init(x, track.y, width, track.height);
+                clip.init_from_rect(rect, 2);
+                snapshot.push_rounded_clip(clip);
+                if (fill < width) snapshot.append_color(empty, rect);
+                if (fill > 0) {
+                    const shade = i / (count - 1);
+                    const white = (dark ? 0.07 : 0.5) * (1 - shade);
+                    const mix = dark ? 0.45 + 0.35 * shade : 0.5 + 0.2 * shade;
+                    color.red = white + mix * accent.red;
+                    color.green = white + mix * accent.green;
+                    color.blue = white + mix * accent.blue;
+                    rect.init(reversed ? x + width - fill : x, track.y, fill, track.height);
+                    snapshot.append_color(color, rect);
+                }
+                snapshot.pop();
+            }
+        }
+    });
+
+export function addSliderRow(parent, settings, key, title, subtitle, range, format) {
     const row = new Adw.ActionRow({ title, subtitle: subtitle || '' });
     const adjustment = new Gtk.Adjustment({
         lower: range.lower,
@@ -121,15 +253,33 @@ export function addSliderRow(parent, settings, key, title, subtitle, range, form
     });
     settings.bind(key, adjustment, 'value', Gio.SettingsBindFlags.DEFAULT);
 
-    let decimals = 0;
-    if (range.step < 1) decimals = range.step < 0.1 ? 2 : 1;
-
-    const snapToStep = raw => {
-        const clamped = Math.max(range.lower, Math.min(range.upper, raw));
-        const steps = Math.round((clamped - range.lower) / range.step);
-        const snapped = range.lower + steps * range.step;
-        return Math.max(range.lower, Math.min(range.upper, Number(snapped.toFixed(decimals))));
+    const decimals = String(range.step).split('.')[1]?.length ?? 0;
+    const scale = new SegmentedScale({
+        adjustment,
+        orientation: Gtk.Orientation.HORIZONTAL,
+        width_request: 220,
+        valign: Gtk.Align.CENTER,
+        draw_value: false,
+        has_origin: false,
+        round_digits: decimals,
+    });
+    scale.add_css_class('sett-segmented-scale');
+    const style = Adw.StyleManager.get_default();
+    const syncTheme = () => {
+        if (style.dark) scale.add_css_class('dark');
+        else scale.remove_css_class('dark');
+        scale.queue_draw();
     };
+    syncTheme();
+    const themeId = style.connect('notify::dark', syncTheme);
+    scale.connect('destroy', () => style.disconnect(themeId));
+    scale.update_property([Gtk.AccessibleProperty.LABEL], [title]);
+    scale.connect('change-value', (_scale, _scroll, value) => {
+        const steps = Math.round((value - range.lower) / range.step);
+        adjustment.value = Number((range.lower + steps * range.step).toFixed(decimals));
+        return true;
+    });
+    redrawOnAccentChange(scale);
 
     const box = new Gtk.Box({
         orientation: Gtk.Orientation.HORIZONTAL,
@@ -145,148 +295,13 @@ export function addSliderRow(parent, settings, key, title, subtitle, range, form
         valign: Gtk.Align.CENTER,
     });
 
-    const SLIDER_W = 200;
-    const SLIDER_H = 34;
-    const PAD_X = 8;
-
-    const area = new Gtk.DrawingArea({
-        content_width: SLIDER_W,
-        content_height: SLIDER_H,
-        valign: Gtk.Align.CENTER,
-        focusable: true,
-    });
-
-    const totalSteps = Math.max(1, Math.round((range.upper - range.lower) / range.step));
-    const visualDotSteps = totalSteps <= 12 ? totalSteps : Math.min(10, totalSteps);
-
-    area.set_draw_func((_area, cr, w, h) => {
-        const trackX = PAD_X;
-        const trackW = w - PAD_X * 2;
-        const trackH = 14;
-        const trackY = (h - trackH) / 2;
-        const cy = h / 2;
-
-        const val = adjustment.get_value();
-        const ratio = Math.max(0, Math.min(1, (val - range.lower) / (range.upper - range.lower)));
-        const thumbX = trackX + ratio * trackW;
-
-        const thumbW = 4;
-        const thumbH = 26;
-        const thumbGap = 5;
-
-        const accent = getSystemAccentRGBA();
-        const ar = accent.red;
-        const ag = accent.green;
-        const ab = accent.blue;
-
-        const activeColor = [ar, ag, ab, 1.0];
-        const inactiveColor = [ar, ag, ab, 0.22];
-        const activeDot = [1.0, 1.0, 1.0, 0.92];
-        const inactiveDot = [ar, ag, ab, 0.85];
-
-        const leftW = thumbX - thumbGap - trackX;
-        if (leftW > 2) {
-            const leftR = Math.min(trackH / 2, leftW / 2);
-            cr.newSubPath();
-            cr.arc(trackX + leftR, trackY + leftR, leftR, Math.PI, 1.5 * Math.PI);
-            cr.arc(trackX + leftW - 2, trackY + 2, 2, -Math.PI / 2, 0);
-            cr.arc(trackX + leftW - 2, trackY + trackH - 2, 2, 0, Math.PI / 2);
-            cr.arc(trackX + leftR, trackY + trackH - leftR, leftR, 0.5 * Math.PI, Math.PI);
-            cr.closePath();
-            cr.setSourceRGBA(...activeColor);
-            cr.fill();
-        }
-
-        const rightX = thumbX + thumbGap;
-        const rightW = (trackX + trackW) - rightX;
-        if (rightW > 2) {
-            const rightR = Math.min(trackH / 2, rightW / 2);
-            cr.newSubPath();
-            cr.arc(rightX + 2, trackY + 2, 2, Math.PI, 1.5 * Math.PI);
-            cr.arc(rightX + rightW - rightR, trackY + rightR, rightR, -Math.PI / 2, 0);
-            cr.arc(rightX + rightW - rightR, trackY + trackH - rightR, rightR, 0, Math.PI / 2);
-            cr.arc(rightX + 2, trackY + trackH - 2, 2, 0.5 * Math.PI, Math.PI);
-            cr.closePath();
-            cr.setSourceRGBA(...inactiveColor);
-            cr.fill();
-        }
-
-        const innerStart = trackX + 6;
-        const innerSpan = trackW - 12;
-        for (let i = 0; i <= visualDotSteps; i++) {
-            const dotX = innerStart + (i / visualDotSteps) * innerSpan;
-            if (Math.abs(dotX - thumbX) < thumbGap + 3) continue;
-
-            cr.arc(dotX, cy, 1.8, 0, 2 * Math.PI);
-            if (dotX < thumbX) cr.setSourceRGBA(...activeDot);
-            else cr.setSourceRGBA(...inactiveDot);
-            cr.fill();
-        }
-
-        roundedRect(cr, thumbX - thumbW / 2, cy - thumbH / 2, thumbW, thumbH, thumbW / 2);
-        cr.setSourceRGBA(ar, ag, ab, 1.0);
-        cr.fill();
-    });
-
-    const styleMgr = Adw.StyleManager.get_default();
-    if (styleMgr && styleMgr.get_accent_color_rgba) {
-        const sigId = styleMgr.connect('notify::accent-color-rgba', () => area.queue_draw());
-        area.connect('destroy', () => styleMgr.disconnect(sigId));
-    }
-
-    const updateFromX = x => {
-        const w = area.get_width() || SLIDER_W;
-        const trackW = w - PAD_X * 2;
-        const ratio = Math.max(0, Math.min(1, (x - PAD_X) / trackW));
-        const raw = range.lower + ratio * (range.upper - range.lower);
-        const snapped = snapToStep(raw);
-        if (Math.abs(adjustment.get_value() - snapped) > 1e-6) {
-            adjustment.set_value(snapped);
-        }
-    };
-
-    const drag = new Gtk.GestureDrag();
-    let dragStartX = 0;
-    drag.connect('drag-begin', (_g, startX) => {
-        dragStartX = startX;
-        area.grab_focus();
-        updateFromX(startX);
-    });
-    drag.connect('drag-update', (_g, offsetX) => {
-        updateFromX(dragStartX + offsetX);
-    });
-    area.add_controller(drag);
-
-    const scroll = new Gtk.EventControllerScroll({ flags: Gtk.EventControllerScrollFlags.VERTICAL });
-    scroll.connect('scroll', (_c, _dx, dy) => {
-        const dir = dy < 0 ? 1 : -1;
-        const next = snapToStep(adjustment.get_value() + dir * range.step);
-        adjustment.set_value(next);
-        return Gdk.EVENT_STOP;
-    });
-    area.add_controller(scroll);
-
-    const keyCtrl = new Gtk.EventControllerKey();
-    keyCtrl.connect('key-pressed', (_c, keyval) => {
-        if (keyval === Gdk.KEY_Left || keyval === Gdk.KEY_Down) {
-            adjustment.set_value(snapToStep(adjustment.get_value() - range.step));
-            return Gdk.EVENT_STOP;
-        }
-        if (keyval === Gdk.KEY_Right || keyval === Gdk.KEY_Up) {
-            adjustment.set_value(snapToStep(adjustment.get_value() + range.step));
-            return Gdk.EVENT_STOP;
-        }
-        return Gdk.EVENT_PROPAGATE;
-    });
-    area.add_controller(keyCtrl);
-
     adjustment.connect('value-changed', () => {
-        valueLabel.set_label(format(adjustment.get_value()));
-        area.queue_draw();
+        valueLabel.set_label(format(adjustment.value));
+        scale.queue_draw();
     });
 
+    box.append(scale);
     box.append(valueLabel);
-    box.append(area);
     row.add_suffix(box);
     return appendRow(parent, row);
 }
@@ -326,22 +341,79 @@ export function bindChoice(settings, key, buttonsByValue) {
     sync();
 }
 
-export function addSegmentedRow(parent, settings, key, title, subtitle, options) {
-    const row = new Adw.ActionRow({ title, subtitle: subtitle ?? '' });
-    const box = new Gtk.Box({ valign: Gtk.Align.CENTER, css_classes: ['linked'] });
+export function toggleGroup(options, onSelect) {
+    const native = !!Adw.ToggleGroup;
+    const widget = native
+        ? new Adw.ToggleGroup({ homogeneous: true })
+        : new Gtk.Box({ homogeneous: true, css_classes: ['linked'] });
+    const buttons = [];
+    let syncing = false;
+    const select = index => {
+        if (!syncing && options[index]) onSelect(index);
+    };
 
-    const buttonsByValue = new Map();
-    let first = null;
-    for (const { name, value } of options) {
-        const button = new Gtk.ToggleButton({ label: name });
-        if (first) button.set_group(first);
-        else first = button;
-        buttonsByValue.set(value, button);
-        box.append(button);
+    options.forEach(({ name, icon, tooltip }, index) => {
+        const control = native ? new Adw.Toggle({ label: name }) : new Gtk.ToggleButton({ label: name });
+        if (icon) {
+            const box = new Gtk.Box({ spacing: 6, halign: Gtk.Align.CENTER, margin_start: 14, margin_end: 14 });
+            box.append(new Gtk.Image({ icon_name: icon }));
+            box.append(new Gtk.Label({ label: name }));
+            control.child = box;
+        }
+        if (native) {
+            if (tooltip) control.tooltip = tooltip;
+            widget.add(control);
+        } else {
+            if (tooltip) control.tooltip_text = tooltip;
+            if (index) control.set_group(buttons[0]);
+            control.connect('toggled', () => {
+                if (control.active) select(index);
+            });
+            buttons.push(control);
+            widget.append(control);
+        }
+    });
+    if (native) widget.connect('notify::active', () => select(widget.active));
+
+    return {
+        widget,
+        sync(index) {
+            syncing = true;
+            if (native) widget.active = index;
+            else buttons[index].active = true;
+            syncing = false;
+        },
+    };
+}
+
+export function addSegmentedRow(parent, settings, key, title, labels, stacked = false) {
+    const options = Object.entries(labels).map(([value, name]) => ({ value, name }));
+    const group = toggleGroup(options, index => settings.set_string(key, options[index].value));
+    const sync = () => {
+        const value = settings.get_string(key);
+        const index = options.findIndex(option => option.value === value);
+        group.sync(Math.max(0, index));
+    };
+    onSettingChanged(settings, key, sync);
+    sync();
+
+    const control = group.widget;
+    control.valign = Gtk.Align.CENTER;
+    control.update_property([Gtk.AccessibleProperty.LABEL], [title]);
+    if (stacked) {
+        control.homogeneous = false;
+        const box = new Gtk.Box({
+            orientation: Gtk.Orientation.VERTICAL, spacing: 10,
+            margin_top: 12, margin_bottom: 12, margin_start: 12, margin_end: 12,
+        });
+        box.append(new Gtk.Label({ label: title, xalign: 0, margin_start: 4 }));
+        box.append(control);
+        return appendRow(parent, new Adw.PreferencesRow({ child: box, activatable: false }));
     }
-    bindChoice(settings, key, buttonsByValue);
 
-    row.add_suffix(box);
+    control.width_request = 300;
+    const row = new Adw.ActionRow({ title });
+    row.add_suffix(control);
     return appendRow(parent, row);
 }
 
@@ -428,6 +500,7 @@ export function addChoiceCards(group, settings, key, options) {
         }
 
         const button = new Gtk.ToggleButton({ child: content, hexpand: true });
+        button.add_css_class('sam-position');
         if (first) button.set_group(first);
         else first = button;
         buttonsByValue.set(option.value, button);

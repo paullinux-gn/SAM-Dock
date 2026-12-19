@@ -582,21 +582,6 @@
       <summary>Blur Mode (dynamic or static)</summary>
     </key>
 
-    <key name="blur-static-preset" type="s">
-      <default>'abstract-dark'</default>
-      <summary>Preset texture used for static blur blur</summary>
-    </key>
-
-    <key name="blur-custom-photo" type="s">
-      <default>''</default>
-      <summary>Custom image path for static blur background</summary>
-    </key>
-
-    <key name="blur-static-source" type="s">
-      <default>'preset'</default>
-      <summary>Source for static blur: preset or custom</summary>
-    </key>
-
     <key name="autohide-animation-speed" type="i">
       <default>250</default>
       <summary>Dock Auto hide Animation Speed</summary>

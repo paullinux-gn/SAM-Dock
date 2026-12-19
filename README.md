@@ -12,7 +12,7 @@ SAM-Dock is based on [Dhruva](https://github.com/NarkAgni/dhruva) by NarkAgni. Y
 | --- | --- |
 | Dock layout | Place the dock on the bottom, left or right edge. Adjust icon size, spacing, padding, corner radius and distance from the edge. |
 | Magnification | Set how large icons grow under the pointer, how high they rise and how smoothly nearby icons move. |
-| Blur and glass | Choose dynamic blur or a static background. Adjust blur strength, tint, brightness, vibrancy and edge lighting. |
+| Blur and glass | Dynamic blur includes open windows. Static blur follows your current wallpaper and updates when you change it. Adjust blur strength, tint, brightness, vibrancy and edge lighting. |
 | Solid backgrounds | Turn blur off to choose a light, dark or custom background with adjustable opacity and borders. |
 | Animations | Bounce icons on click and minimize windows with the Magic Lamp effect. |
 | Windows and apps | Show minimized windows as separate thumbnails, display running apps and customize indicator dots and notification badges. |

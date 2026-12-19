@@ -18,16 +18,88 @@
 
 
 import Adw from 'gi://Adw';
+import Gtk from 'gi://Gtk';
 import { ExtensionPreferences, gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 import { buildBlurPage } from './src/prefs/BlurPage.js';
 import { disconnectSettingSignals } from './src/prefs/SettingsSignals.js';
 import {
-    addColorRow, addComboRow, addGroup, addGroupReset, addSliderRow,
-    addSwitchRow, addToggleExpander, fmt, showWhen,
+    addColorRow, addSegmentedRow, addGroup, addGroupReset, addSliderRow,
+    addSwitchRow, addToggleExpander, fmt, showWhen, addChoiceCards, roundedRect,
+    getSystemAccentRGBA, redrawOnAccentChange, ensurePreferencesCss,
 } from './src/prefs/PrefsWidgets.js';
+
+function findHeader(widget) {
+    if (widget instanceof Adw.HeaderBar) return widget;
+    for (let child = widget.get_first_child(); child; child = child.get_next_sibling()) {
+        const header = findHeader(child);
+        if (header) return header;
+    }
+    return null;
+}
+
+function setupPageSwitcher(window, pages) {
+    // Older libadwaita versions keep their built-in page switcher.
+    if (!Adw.ToggleGroup) return;
+    const header = findHeader(window);
+    if (!header) return;
+
+    const group = new Adw.ToggleGroup({
+        homogeneous: true,
+        valign: Gtk.Align.CENTER,
+        margin_top: 8,
+        margin_bottom: 8,
+    });
+    for (const page of pages) {
+        const content = new Gtk.Box({ spacing: 6, halign: Gtk.Align.CENTER, margin_start: 14, margin_end: 14 });
+        content.append(new Gtk.Image({ icon_name: page.icon_name }));
+        content.append(new Gtk.Label({ label: page.title }));
+        group.add(new Adw.Toggle({ label: page.title, child: content }));
+    }
+    const sync = () => {
+        const index = pages.indexOf(window.get_visible_page());
+        if (index >= 0 && group.active !== index) group.active = index;
+    };
+    sync();
+    group.connect('notify::active', () => {
+        const page = pages[group.active];
+        if (page && window.get_visible_page() !== page) window.set_visible_page(page);
+    });
+    window.connect('notify::visible-page', sync);
+    header.set_title_widget(group);
+}
+
+function positionIcon(edge) {
+    const icon = new Gtk.DrawingArea({ content_width: 72, content_height: 46, halign: Gtk.Align.CENTER });
+    icon.set_draw_func((area, cr, w, h) => {
+        const color = getSystemAccentRGBA();
+        roundedRect(cr, 1, 1, w - 2, h - 2, 6);
+        cr.setSourceRGBA(color.red, color.green, color.blue, 0.7);
+        cr.setLineWidth(2);
+        cr.stroke();
+
+        const bottom = edge === 'BOTTOM';
+        const x = bottom ? w / 4 : edge === 'LEFT' ? 6 : w - 12;
+        const y = bottom ? h - 12 : h / 5;
+        roundedRect(cr, x, y, bottom ? w / 2 : 6, bottom ? 6 : h * 0.6, 3);
+        cr.setSourceRGBA(color.red, color.green, color.blue, 1);
+        cr.fill();
+    });
+    redrawOnAccentChange(icon);
+    return icon;
+}
 
 export default class SamDockPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
+        ensurePreferencesCss();
+        window.add_css_class('sam-dock-prefs');
+        const style = Adw.StyleManager.get_default();
+        const syncTheme = () => {
+            if (style.dark) window.remove_css_class('sam-light');
+            else window.add_css_class('sam-light');
+        };
+        syncTheme();
+        const themeId = style.connect('notify::dark', syncTheme);
+        window.set_default_size(900, 760);
         const s = this.getSettings();
         const page = (title, icon_name) => {
             const p = new Adw.PreferencesPage({ title, icon_name });
@@ -36,12 +108,14 @@ export default class SamDockPreferences extends ExtensionPreferences {
         };
         const slider = (parent, key, title, lower, upper, step = 1, format = fmt.px) =>
             addSliderRow(parent, s, key, title, '', { lower, upper, step }, format);
-        const choice = (parent, key, title, options) =>
-            addComboRow(parent, s, key, title, '', Object.entries(options).map(([value, name]) => ({ value, name })));
-
         const dock = page(_('Dock'), 'preferences-desktop-display-symbolic');
-        const size = addGroup(dock, _('Size and position'));
-        choice(size, 'dock-position', _('Screen edge'), { LEFT: _('Left'), BOTTOM: _('Bottom'), RIGHT: _('Right') });
+        const position = addGroup(dock, _('Dock position'));
+        addChoiceCards(position, s, 'dock-position', [
+            { value: 'LEFT', title: _('Left'), art: positionIcon('LEFT') },
+            { value: 'BOTTOM', title: _('Bottom'), art: positionIcon('BOTTOM') },
+            { value: 'RIGHT', title: _('Right'), art: positionIcon('RIGHT') },
+        ]);
+        const size = addGroup(dock, _('Size and spacing'));
         slider(size, 'icon-size', _('Icon size'), 16, 96);
         slider(size, 'icon-spacing', _('Icon spacing'), 0, 24);
         slider(size, 'dock-margin', _('Distance from edge'), 0, 48);
@@ -49,7 +123,7 @@ export default class SamDockPreferences extends ExtensionPreferences {
         slider(size, 'dock-height', _('Side padding'), 0, 30);
         slider(size, 'border-radius', _('Corner radius'), 0, 48);
         addSwitchRow(size, s, 'show-on-all-monitors', _('Show on all displays'));
-        addGroupReset(size, s, ['dock-position', 'icon-size', 'icon-spacing', 'dock-margin',
+        addGroupReset(size, s, ['icon-size', 'icon-spacing', 'dock-margin',
             'dock-padding', 'dock-height', 'border-radius', 'show-on-all-monitors']);
 
         const items = addGroup(dock, _('Dock items'));
@@ -64,7 +138,7 @@ export default class SamDockPreferences extends ExtensionPreferences {
         const dots = addGroup(dock, _('Indicators'));
         const running = addToggleExpander(dots, s, 'show-running-indicators', _('Running apps'));
         slider(running, 'indicator-size', _('Dot size'), 2, 10);
-        choice(running, 'indicator-color-mode', _('Dot color'), { dominant: _('Match icon'), custom: _('Custom') });
+        addSegmentedRow(running, s, 'indicator-color-mode', _('Dot color'), { custom: _('Custom'), dominant: _('Match icon') });
         showWhen(addColorRow(running, s, 'indicator-color', _('Custom color')), s,
             ['indicator-color-mode'], () => s.get_string('indicator-color-mode') === 'custom');
         addSwitchRow(dots, s, 'show-notification-badges', _('Notification badges'));
@@ -81,23 +155,25 @@ export default class SamDockPreferences extends ExtensionPreferences {
             'hover-zoom-rise', 'hover-zoom-smoothness', 'hover-zoom-gap-factor']);
 
         const effects = addGroup(motion, _('Animations'));
-        choice(effects, 'click-effect', _('On click'), { bounce: _('Bounce'), none: _('None') });
-        choice(effects, 'minimize-effect', _('Minimize windows'), { 'magic-lamp': _('Magic Lamp'), none: _('System default') });
+        addSegmentedRow(effects, s, 'click-effect', _('On click'), { none: _('None'), bounce: _('Bounce') });
+        addSegmentedRow(effects, s, 'minimize-effect', _('Minimize windows'), { none: _('System default'), 'magic-lamp': _('Magic Lamp') });
         showWhen(slider(effects, 'window-effect-speed', _('Minimize duration'), 100, 1500, 25, fmt.ms),
             s, ['minimize-effect'], () => s.get_string('minimize-effect') === 'magic-lamp');
 
         const hide = addGroup(motion, _('Visibility'));
-        choice(hide, 'hide-mode', _('Hide the dock'), {
-            none: _('Never'), intelligent: _('When the active window overlaps'), always: _('Automatically'),
-        });
+        addSegmentedRow(hide, s, 'hide-mode', _('Hide the dock'), {
+            intelligent: _('When the active window overlaps'), none: _('Never'), always: _('Automatically'),
+        }, true);
         const timing = addGroup(motion, _('Auto-hide timing'));
         showWhen(timing, s, ['hide-mode'], () => s.get_string('hide-mode') !== 'none');
         slider(timing, 'hide-delay', _('Hide delay'), 0, 1500, 25, fmt.ms);
         slider(timing, 'unhide-delay', _('Reveal delay'), 0, 1500, 25, fmt.ms);
         slider(timing, 'autohide-animation-speed', _('Slide duration'), 50, 1000, 25, fmt.ms);
 
-        buildBlurPage(window, s);
+        const blur = buildBlurPage(window, s);
+        setupPageSwitcher(window, [dock, motion, blur]);
         window.connect('close-request', () => {
+            style.disconnect(themeId);
             disconnectSettingSignals();
             return false;
         });

@@ -29,9 +29,8 @@ import PangoCairo from 'gi://PangoCairo';
 import { gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import { onSettingChanged } from './SettingsSignals.js';
-import { userDataDir } from '../core/DataPaths.js';
 import {
-    fmt, addGroup, addGroupReset, addComboRow, showWhen, bindChoice, addChoiceCards, addSliderRow, addColorRow,
+    fmt, toggleGroup, addGroup, addGroupReset, addComboRow, showWhen, addSliderRow, addColorRow,
     parseColor, roundedRect, paintBackdrop, MOCK_ICON_COLORS,
 } from './PrefsWidgets.js';
 
@@ -39,14 +38,6 @@ import {
 const PREVIEW_HEIGHT = 180;
 const PREVIEW_RADIUS = 14;
 const SOURCE_MAX_WIDTH = 1200;
-
-const PRESETS = () => [
-    { key: 'abstract-dark', name: _('Abstract Dark') },
-    { key: 'aurora', name: _('Aurora Borealis') },
-    { key: 'sunset', name: _('Sunset Glow') },
-    { key: 'cyberpunk', name: _('Cyberpunk Neon') },
-    { key: 'minimal', name: _('Minimal Slate') },
-];
 
 const LOOKS = () => [
     { name: _('Crystal'), values: { 'blur-intensity': 10, 'blur-vibrancy': 1.05, 'blur-brightness': 0.6, 'blur-tint-opacity': 0.05 } },
@@ -57,11 +48,6 @@ const LOOKS = () => [
 
 const MATERIAL_KEYS = ['blur-tint-color', 'blur-intensity', 'blur-vibrancy', 'blur-brightness', 'blur-tint-opacity'];
 const LIGHT_KEYS = ['blur-border-glow', 'blur-highlight-angle'];
-
-function presetPath(key) {
-    const extDir = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent().get_parent();
-    return extDir.get_child('icons').get_child(`glass-preset-${key}.svg`).get_path();
-}
 
 function coverPixbuf(source, w, h) {
     const scale = Math.max(w / source.get_width(), h / source.get_height());
@@ -110,16 +96,9 @@ class BlurPreview {
         return uri ? Gio.File.new_for_uri(uri).get_path() : null;
     }
 
-    _sourcePath() {
-        const s = this._settings;
-        if (s.get_string('blur-mode') !== 'static') return this._wallpaperPath();
-        if (s.get_string('blur-static-source') === 'custom') return s.get_string('blur-custom-photo');
-        return presetPath(s.get_string('blur-static-preset'));
-    }
-
     _ensureImages(w, h) {
         if (this._sourceDirty) {
-            this._source = loadPixbuf(this._sourcePath());
+            this._source = loadPixbuf(this._wallpaperPath());
             this._sourceDirty = false;
             this._cacheKey = '';
         }
@@ -265,15 +244,6 @@ export function buildBlurPage(window, settings) {
         icon_name: 'view-paged-symbolic',
     });
 
-    let cancellable = new Gio.Cancellable();
-    window.connect('close-request', () => {
-        if (cancellable) {
-            cancellable.cancel();
-            cancellable = null;
-        }
-        return false;
-    });
-
     const bgSettings = new Gio.Settings({ schema: 'org.gnome.desktop.background' });
     const ifaceSettings = new Gio.Settings({ schema: 'org.gnome.desktop.interface' });
     const preview = new BlurPreview(settings, bgSettings, ifaceSettings);
@@ -282,9 +252,22 @@ export function buildBlurPage(window, settings) {
     const enableSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER });
     settings.bind('blur-enabled', enableSwitch, 'active', Gio.SettingsBindFlags.DEFAULT);
     heroGroup.set_header_suffix(enableSwitch);
-    heroGroup.add(preview.widget);
-
     const isBlurOn = () => settings.get_boolean('blur-enabled');
+    const modes = [
+        { value: 'dynamic', name: _('Dynamic'), icon: 'view-refresh-symbolic',
+            tooltip: _('Follow windows and wallpaper behind the dock in real time') },
+        { value: 'static', name: _('Static'), icon: 'image-x-generic-symbolic',
+            tooltip: _('Blur the current wallpaper and ignore open windows') },
+    ];
+    const mode = toggleGroup(modes, index => settings.set_string('blur-mode', modes[index].value));
+    mode.widget.halign = Gtk.Align.CENTER;
+    mode.widget.margin_bottom = 12;
+    const syncMode = () => mode.sync(settings.get_string('blur-mode') === 'static' ? 1 : 0);
+    onSettingChanged(settings, 'blur-mode', syncMode);
+    syncMode();
+    showWhen(mode.widget, settings, ['blur-enabled'], isBlurOn);
+    heroGroup.add(mode.widget);
+    heroGroup.add(preview.widget);
 
     const background = addGroup(page, _('Dock background'));
     showWhen(background, settings, ['blur-enabled'], () => !isBlurOn());
@@ -303,184 +286,37 @@ export function buildBlurPage(window, settings) {
     addSliderRow(background, settings, 'stroke-opacity', _('Border opacity'), '',
         { lower: 0, upper: 100, step: 1 }, fmt.percent);
 
-    const modeGroup = addGroup(page, _('Mode'));
-    addChoiceCards(modeGroup, settings, 'blur-mode', [
-        {
-            value: 'dynamic',
-            icon: 'view-refresh-symbolic',
-            title: _('Dynamic'),
-            description: _('Follows windows and wallpaper behind the dock in real time'),
-        },
-        {
-            value: 'static',
-            icon: 'image-x-generic-symbolic',
-            title: _('Static'),
-            description: _('Blurs a fixed image once. Lightest on battery and GPU'),
-        },
-    ]);
-    showWhen(modeGroup, settings, ['blur-enabled'], isBlurOn);
-
-    const sourceGroup = addGroup(page, _('Background'), _('The image that static blur is made from'));
-    const sourceSwitcher = new Gtk.Box({ valign: Gtk.Align.CENTER, css_classes: ['linked'] });
-    const presetBtn = new Gtk.ToggleButton({ label: _('Presets') });
-    const customBtn = new Gtk.ToggleButton({ label: _('Your Photo'), group: presetBtn });
-    sourceSwitcher.append(presetBtn);
-    sourceSwitcher.append(customBtn);
-    sourceGroup.set_header_suffix(sourceSwitcher);
-    bindChoice(settings, 'blur-static-source', new Map([['preset', presetBtn], ['custom', customBtn]]));
-
-    const presetFlow = new Gtk.FlowBox({
-        selection_mode: Gtk.SelectionMode.SINGLE,
-        homogeneous: true,
-        min_children_per_line: 2,
-        max_children_per_line: 5,
-        column_spacing: 6,
-        row_spacing: 6,
-    });
-    const presetChildren = new Map();
-    for (const { key, name } of PRESETS()) {
-        const picture = Gtk.Picture.new_for_filename(presetPath(key));
-        picture.set_content_fit(Gtk.ContentFit.COVER);
-        picture.set_size_request(112, 64);
-        picture.set_overflow(Gtk.Overflow.HIDDEN);
-
-        const box = new Gtk.Box({
-            orientation: Gtk.Orientation.VERTICAL,
-            spacing: 6,
-            margin_top: 6,
-            margin_bottom: 6,
-            margin_start: 6,
-            margin_end: 6,
-        });
-        box.append(picture);
-        box.append(new Gtk.Label({ label: name, css_classes: ['caption'], ellipsize: Pango.EllipsizeMode.END }));
-
-        const child = new Gtk.FlowBoxChild({ child: box });
-        child._presetKey = key;
-        presetChildren.set(key, child);
-        presetFlow.append(child);
-    }
-
-    let isSyncingPreset = false;
-    const syncPresetSelection = () => {
-        const child = presetChildren.get(settings.get_string('blur-static-preset'));
-        if (!child || child.is_selected()) return;
-        isSyncingPreset = true;
-        presetFlow.select_child(child);
-        isSyncingPreset = false;
-    };
-    presetFlow.connect('selected-children-changed', () => {
-        if (isSyncingPreset) return;
-        const [selected] = presetFlow.get_selected_children();
-        if (selected) settings.set_string('blur-static-preset', selected._presetKey);
-    });
-    onSettingChanged(settings, 'blur-static-preset', syncPresetSelection);
-    syncPresetSelection();
-    sourceGroup.add(presetFlow);
-
-    const photoRow = new Adw.ActionRow({ title: _('Your Photo') });
-    const photoThumb = new Gtk.Picture({
-        content_fit: Gtk.ContentFit.COVER,
-        width_request: 72,
-        height_request: 40,
-        valign: Gtk.Align.CENTER,
-    });
-    photoThumb.set_overflow(Gtk.Overflow.HIDDEN);
-    photoRow.add_prefix(photoThumb);
-
-    const browseBtn = new Gtk.Button({ label: _('Choose…'), valign: Gtk.Align.CENTER });
-    const clearBtn = new Gtk.Button({
-        icon_name: 'edit-clear-symbolic',
-        valign: Gtk.Align.CENTER,
-        css_classes: ['flat', 'circular'],
-        tooltip_text: _('Remove photo'),
-    });
-    photoRow.add_suffix(browseBtn);
-    photoRow.add_suffix(clearBtn);
-    sourceGroup.add(photoRow);
-
-    const syncPhoto = () => {
-        const path = settings.get_string('blur-custom-photo');
-        const hasPhoto = Boolean(path) && GLib.file_test(path, GLib.FileTest.EXISTS);
-        photoThumb.set_filename(hasPhoto ? path : null);
-        photoThumb.set_visible(hasPhoto);
-        clearBtn.set_visible(hasPhoto);
-        photoRow.set_subtitle(hasPhoto
-            ? _('Pick another image to replace it')
-            : _('Pick an image and choose which strip of it sits behind the dock'));
-    };
-    onSettingChanged(settings, 'blur-custom-photo', syncPhoto);
-    syncPhoto();
-
-    browseBtn.connect('clicked', () => pickCustomPhoto(window, settings, cancellable));
-    clearBtn.connect('clicked', () => replaceCustomPhoto(settings, '', cancellable));
-
-    const isCustomSource = () => settings.get_string('blur-static-source') === 'custom';
-    showWhen(presetFlow, settings, ['blur-static-source'], () => !isCustomSource());
-    showWhen(photoRow, settings, ['blur-static-source'], isCustomSource);
-    showWhen(sourceGroup, settings, ['blur-enabled', 'blur-mode'],
-        () => isBlurOn() && settings.get_string('blur-mode') === 'static');
-
     const materialGroup = addGroup(page, _('Glass'), _('Start from a look, then fine-tune'));
     addGroupReset(materialGroup, settings, MATERIAL_KEYS);
 
-    const looksBox = new Gtk.Box({
-        spacing: 8,
-        homogeneous: true,
-        margin_top: 10,
-        margin_bottom: 10,
-        margin_start: 10,
-        margin_end: 10,
-    });
-
     const looks = LOOKS();
-    const lookButtons = [];
-
-    for (const { name, values } of looks) {
-        const button = new Gtk.Button({ label: name, css_classes: ['pill'] });
-        button.connect('clicked', () => {
-            for (const [key, value] of Object.entries(values)) {
+    const custom = looks.length;
+    let applying = false;
+    const glass = toggleGroup([...looks, { name: _('Custom') }], index => {
+        if (index === custom) return;
+        // A preset writes several keys. Ignore partial matches until all are set.
+        applying = true;
+        try {
+            for (const [key, value] of Object.entries(looks[index].values))
                 settings.set_double(key, value);
-            }
-        });
-        looksBox.append(button);
-        lookButtons.push({ button, values });
-    }
-
-    const customLookBtn = new Gtk.Button({
-        label: _('Custom'),
-        css_classes: ['pill'],
-    });
-    looksBox.append(customLookBtn);
-
-    const setLookActive = (btn, active) => {
-        if (active) btn.add_css_class('suggested-action');
-        else btn.remove_css_class('suggested-action');
-    };
-
-    const syncLookHighlight = () => {
-        let matched = false;
-        for (const { button, values } of lookButtons) {
-            const isMatch = Object.entries(values).every(
-                ([key, val]) => Math.abs(settings.get_double(key) - val) < 0.005
-            );
-            setLookActive(button, isMatch && !matched);
-            if (isMatch) matched = true;
+        } finally {
+            applying = false;
+            syncGlass();
         }
-        setLookActive(customLookBtn, !matched);
-    };
-
-    customLookBtn.connect('clicked', () => {
-        for (const { button } of lookButtons) setLookActive(button, false);
-        setLookActive(customLookBtn, true);
     });
-
-    for (const key of ['blur-intensity', 'blur-vibrancy', 'blur-brightness', 'blur-tint-opacity']) {
-        onSettingChanged(settings, key, syncLookHighlight);
-    }
-    syncLookHighlight();
-
-    materialGroup.add(new Adw.PreferencesRow({ child: looksBox, activatable: false }));
+    const syncGlass = () => {
+        if (applying) return;
+        const match = looks.findIndex(({ values }) => Object.entries(values).every(
+            ([key, value]) => Math.abs(settings.get_double(key) - value) < 0.005
+        ));
+        glass.sync(match < 0 ? custom : match);
+    };
+    for (const key of Object.keys(looks[0].values))
+        onSettingChanged(settings, key, syncGlass);
+    syncGlass();
+    glass.widget.margin_top = glass.widget.margin_bottom = 10;
+    glass.widget.margin_start = glass.widget.margin_end = 10;
+    materialGroup.add(new Adw.PreferencesRow({ child: glass.widget, activatable: false }));
 
     addColorRow(materialGroup, settings, 'blur-tint-color', _('Tint'), _('Colour washed over the glass'));
     addSliderRow(materialGroup, settings, 'blur-tint-opacity', _('Tint Strength'), _('How much of the tint shows'),
@@ -501,138 +337,12 @@ export function buildBlurPage(window, settings) {
         { lower: 0, upper: 360, step: 5 }, fmt.deg);
     showWhen(lightGroup, settings, ["blur-enabled"], isBlurOn);
 
-    for (const key of ['blur-mode', 'blur-static-source', 'blur-static-preset', 'blur-custom-photo'])
-        onSettingChanged(settings, key, () => preview.sourceChanged());
     for (const key of ['picture-uri', 'picture-uri-dark'])
         onSettingChanged(bgSettings, key, () => preview.sourceChanged());
     onSettingChanged(ifaceSettings, 'color-scheme', () => preview.sourceChanged());
-    for (const key of ['blur-enabled', ...MATERIAL_KEYS, ...LIGHT_KEYS])
+    for (const key of ['blur-enabled', 'blur-mode', ...MATERIAL_KEYS, ...LIGHT_KEYS])
         onSettingChanged(settings, key, () => preview.redraw());
 
     window.add(page);
-}
-
-function replaceCustomPhoto(settings, newPath, cancellable = null) {
-    const oldPath = settings.get_string('blur-custom-photo');
-    settings.set_string('blur-custom-photo', newPath);
-
-    const ownDir = userDataDir('blur_bg');
-    if (oldPath && oldPath !== newPath && oldPath.startsWith(`${ownDir}/`)) {
-        Gio.File.new_for_path(oldPath).delete_async(GLib.PRIORITY_DEFAULT, cancellable, () => {});
-    }
-}
-
-function pickCustomPhoto(window, settings, cancellable = null) {
-    if (cancellable && cancellable.is_cancelled()) return;
-    const filter = new Gtk.FileFilter();
-    filter.set_name(_('Images'));
-    for (const mime of ['image/png', 'image/jpeg', 'image/svg+xml', 'image/webp']) filter.add_mime_type(mime);
-    const filters = Gio.ListStore.new(Gtk.FileFilter);
-    filters.append(filter);
-
-    const dialog = new Gtk.FileDialog({ title: _('Choose a Background Photo'), filters });
-    dialog.open(window, cancellable, (dlg, res) => {
-        let file;
-        try {
-            file = dlg.open_finish(res);
-        } catch (_e) {
-            return;
-        }
-        if (cancellable && cancellable.is_cancelled()) return;
-        const path = file.get_path();
-        if (!path) return;
-
-        showCropDialog(window, settings, path, cropped => {
-            if (cancellable && cancellable.is_cancelled()) return;
-            const dir = userDataDir('blur_bg');
-            GLib.mkdir_with_parents(dir, 0o755);
-            const destPath = GLib.build_filenamev([dir, `custom_blur_${Date.now()}.png`]);
-            cropped.savev(destPath, 'png', [], []);
-            replaceCustomPhoto(settings, destPath, cancellable);
-        });
-    });
-}
-
-function showCropDialog(window, settings, sourcePath, onCropped) {
-    if (!sourcePath || !GLib.file_test(sourcePath, GLib.FileTest.EXISTS)) return;
-    const pixbuf = GdkPixbuf.Pixbuf.new_from_file(sourcePath);
-    if (!pixbuf) return;
-
-    const origW = pixbuf.get_width();
-    const origH = pixbuf.get_height();
-
-    const iconSize = settings.get_int('icon-size');
-    const spacing = settings.get_int('icon-spacing');
-    const padding = settings.get_int('dock-padding');
-    const thickness = Math.max(settings.get_int('dock-height'), 4);
-    const iconCount = 14;
-    const dockW = iconCount * iconSize + (iconCount - 1) * spacing + padding * 2;
-    const dockH = iconSize + thickness * 2;
-    const aspect = Math.max(6, dockW / Math.max(1, dockH));
-
-    let cropW = origW;
-    let cropH = Math.round(cropW / aspect);
-    if (cropH > origH) {
-        cropH = origH;
-        cropW = Math.round(cropH * aspect);
-    }
-    const cropX = Math.round((origW - cropW) / 2);
-    const maxCropY = Math.max(0, origH - cropH);
-    let cropY = Math.round(maxCropY / 2);
-
-    const isGnome45 = !Adw.AlertDialog;
-    const heading = _('Choose the Strip Behind the Dock');
-    const dialog = isGnome45
-        ? new Adw.MessageDialog({ heading, transient_for: window, modal: true })
-        : new Adw.AlertDialog({ heading });
-    dialog.add_response('cancel', _('Cancel'));
-    dialog.add_response('apply', _('Use This'));
-    dialog.set_response_appearance('apply', Adw.ResponseAppearance.SUGGESTED);
-
-    const previewW = 480;
-    const scale = previewW / origW;
-    const previewH = Math.round(origH * scale);
-    const previewPixbuf = pixbuf.scale_simple(previewW, previewH, GdkPixbuf.InterpType.BILINEAR);
-
-    const area = new Gtk.DrawingArea({ content_width: previewW, content_height: previewH, halign: Gtk.Align.CENTER });
-    area.set_draw_func((_area, cr) => {
-        Gdk.cairo_set_source_pixbuf(cr, previewPixbuf, 0, 0);
-        cr.paint();
-        cr.setSourceRGBA(0, 0, 0, 0.6);
-        cr.paint();
-
-        roundedRect(cr, cropX * scale, cropY * scale, cropW * scale, cropH * scale, 6);
-        cr.save();
-        cr.clip();
-        Gdk.cairo_set_source_pixbuf(cr, previewPixbuf, 0, 0);
-        cr.paint();
-        cr.restore();
-
-        roundedRect(cr, cropX * scale, cropY * scale, cropW * scale, cropH * scale, 6);
-        cr.setSourceRGBA(1, 1, 1, 0.9);
-        cr.setLineWidth(2);
-        cr.stroke();
-    });
-
-    const slider = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, Math.max(1, maxCropY), 1);
-    slider.set_draw_value(false);
-    slider.set_value(cropY);
-    slider.set_sensitive(maxCropY > 0);
-    slider.connect('value-changed', () => {
-        cropY = Math.round(slider.get_value());
-        area.queue_draw();
-    });
-
-    const content = new Gtk.Box({ orientation: Gtk.Orientation.VERTICAL, spacing: 12 });
-    content.append(area);
-    content.append(slider);
-    dialog.set_extra_child(content);
-
-    dialog.connect('response', (dlg, response) => {
-        if (response === 'apply') onCropped(pixbuf.new_subpixbuf(cropX, cropY, cropW, cropH));
-        if (isGnome45) dlg.close();
-    });
-
-    if (isGnome45) dialog.present();
-    else dialog.present(window);
+    return page;
 }
